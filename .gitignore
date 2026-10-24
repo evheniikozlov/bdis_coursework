@@ -21,6 +21,9 @@ venv/
 # Claude Code
 .claude/
 
+# Environment
+.env
+
 # OS
 .DS_Store
 Thumbs.db
