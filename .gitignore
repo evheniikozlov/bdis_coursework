@@ -1,0 +1,19 @@
+# Системні змінні середовища
+.env
+
+# Python & Jupyter Notebooks
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+.ipynb_checkpoints/
+
+# Локальні дані та volumes Docker
+es_data/
+*.log
+
+# Системні файли ОС
+.DS_Store
+Thumbs.db
