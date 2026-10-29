@@ -18,6 +18,9 @@ venv/
 *.swp
 *.swo
 
+# ENV
+*.env
+
 # Claude Code
 .claude/
 
