@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BDIS Podcasts — Моніторинг</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <header>
+        <h1>BDIS Podcasts</h1>
+        <p>Розподілена система збору та пошуку подкастів</p>
+    </header>
+
+    <main>
+        <!-- Панель керування генератором -->
+        <section class="panel" id="generator-panel">
+            <h2>Генератор даних</h2>
+            <div class="controls">
+                <label for="speed-slider">Швидкість (записів/сек):</label>
+                <input type="range" id="speed-slider" min="1" max="5000" value="100">
+                <span id="speed-value">100</span>
+                <button id="btn-start">Start</button>
+                <button id="btn-stop">Stop</button>
+            </div>
+        </section>
+
+        <!-- Статистика -->
+        <section class="panel" id="stats-panel">
+            <h2>Статистика</h2>
+            <div class="stats-grid">
+                <div class="stat">
+                    <span class="stat-label">MongoDB</span>
+                    <span class="stat-value" id="stat-mongo">0</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-label">Elasticsearch</span>
+                    <span class="stat-value" id="stat-elastic">0</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-label">Neo4j</span>
+                    <span class="stat-value" id="stat-neo4j">0</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-label">Cache Hits</span>
+                    <span class="stat-value" id="stat-cache-hits">0</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-label">Cache Hit Rate</span>
+                    <span class="stat-value" id="stat-cache-rate">0%</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-label">Queries</span>
+                    <span class="stat-value" id="stat-queries">0</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Пошук -->
+        <section class="panel" id="search-panel">
+            <h2>Пошук</h2>
+            <div class="search-bar">
+                <input type="text" id="search-input" placeholder="Пошук по подкастах...">
+                <button id="btn-search">Шукати</button>
+            </div>
+            <div class="filters">
+                <select id="filter-topic">
+                    <option value="">Всі теми</option>
+                    <option value="ml">ML</option>
+                    <option value="startups">Startups</option>
+                    <option value="history">History</option>
+                    <option value="science">Science</option>
+                    <option value="cinema">Cinema</option>
+                </select>
+                <select id="filter-year">
+                    <option value="">Всі роки</option>
+                    <option value="2025">2025</option>
+                    <option value="2024">2024</option>
+                    <option value="2023">2023</option>
+                </select>
+            </div>
+            <div id="search-results"></div>
+        </section>
+
+        <!-- Список епізодів -->
+        <section class="panel" id="episodes-panel">
+            <h2>Епізоди</h2>
+            <div id="episodes-list"></div>
+            <div class="pagination">
+                <button id="btn-prev">Prev</button>
+                <span id="page-info">1 / 1</span>
+                <button id="btn-next">Next</button>
+            </div>
+        </section>
+    </main>
+
+    <script src="js/api.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>

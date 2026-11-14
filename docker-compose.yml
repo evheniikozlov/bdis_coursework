@@ -1,0 +1,140 @@
+services:
+  # ----- MongoDB Sharded Cluster (3 shards) -----
+  mongo-configsvr:
+    image: mongo:7
+    container_name: bdis_mongo_configsvr
+    command: mongod --configsvr --replSet configRS --port 27019 --bind_ip_all
+    volumes:
+      - mongo_configsvr_data:/data/configdb
+    networks:
+      - bdis_net
+
+  mongo-shard1:
+    image: mongo:7
+    container_name: bdis_mongo_shard1
+    command: mongod --shardsvr --replSet shard1RS --port 27018 --bind_ip_all
+    volumes:
+      - mongo_shard1_data:/data/db
+    networks:
+      - bdis_net
+
+  mongo-shard2:
+    image: mongo:7
+    container_name: bdis_mongo_shard2
+    command: mongod --shardsvr --replSet shard2RS --port 27018 --bind_ip_all
+    volumes:
+      - mongo_shard2_data:/data/db
+    networks:
+      - bdis_net
+
+  mongo-shard3:
+    image: mongo:7
+    container_name: bdis_mongo_shard3
+    command: mongod --shardsvr --replSet shard3RS --port 27018 --bind_ip_all
+    volumes:
+      - mongo_shard3_data:/data/db
+    networks:
+      - bdis_net
+
+  mongos:
+    image: mongo:7
+    container_name: bdis_mongos
+    command: mongos --configdb configRS/mongo-configsvr:27019 --port 27017 --bind_ip_all
+    ports:
+      - "27017:27017"
+    depends_on:
+      - mongo-configsvr
+      - mongo-shard1
+      - mongo-shard2
+      - mongo-shard3
+    networks:
+      - bdis_net
+
+  # ----- Elasticsearch -----
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.12.0
+    container_name: bdis_elasticsearch
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
+    ports:
+      - "9200:9200"
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    networks:
+      - bdis_net
+
+  # ----- Neo4j -----
+  neo4j:
+    image: neo4j:5
+    container_name: bdis_neo4j
+    environment:
+      - NEO4J_AUTH=${NEO4J_USERNAME:-neo4j}/${NEO4J_PASSWORD:-password}
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    volumes:
+      - neo4j_data:/data
+    networks:
+      - bdis_net
+
+  # ----- Redis -----
+  redis:
+    image: redis:7
+    container_name: bdis_redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - bdis_net
+
+  # ----- Backend (FastAPI) -----
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: bdis_backend
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - ./backend:/app/backend
+      - ./data_generation:/app/data_generation
+    depends_on:
+      - mongos
+      - elasticsearch
+      - neo4j
+      - redis
+    networks:
+      - bdis_net
+
+  # ----- Frontend (nginx) -----
+  frontend:
+    image: nginx:alpine
+    container_name: bdis_frontend
+    ports:
+      - "3000:80"
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro
+      - ./frontend/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - backend
+    networks:
+      - bdis_net
+
+networks:
+  bdis_net:
+    driver: bridge
+
+volumes:
+  mongo_configsvr_data:
+  mongo_shard1_data:
+  mongo_shard2_data:
+  mongo_shard3_data:
+  es_data:
+  neo4j_data:
+  redis_data:
