@@ -7,3 +7,134 @@
 # Тест highlighting: перевірити що highlights містять підсвічені фрагменти
 # Тест suggest: перевірити автодоповнення
 # Тест faceted search: перевірити facets по topics
+
+
+import pytest
+import pytest_asyncio
+from app.models.search import SearchRequest
+from app.services.elasticsearch_service import ElasticService
+
+@pytest_asyncio.fixture
+async def es_service():
+    service = ElasticService()
+    service.index = "podcasts_episodes_test"
+    await service.startup()
+    yield service
+    if await service.client.indices.exists(index=service.index):
+        await service.client.indices.delete(index=service.index)
+    await service.shutdown()
+
+@pytest.mark.asyncio
+async def test_index_and_count(es_service):
+    episode = {
+        "episode_id": "ep_test_001",
+        "show_title": "Test Show",
+        "title": "Machine Learning Intro",
+        "description": "An introduction to ML and AI.",
+        "transcript": "Hello and welcome to the ML podcast XYZUNIQUE123.",
+        "topics": ["ml", "ai"],
+        "year": 2024,
+        "language": "en",
+        "duration_sec": 1200,
+        "published": "2024-01-01"
+    }
+    
+    await es_service.index_episode(episode)
+    await es_service.client.indices.refresh(index=es_service.index)
+    
+    count = await es_service.total_indexed()
+    assert count == 1
+
+@pytest.mark.asyncio
+async def test_search_positive(es_service):
+    episode = {
+        "episode_id": "ep_test_002",
+        "show_title": "Data Science Podcast",
+        "title": "Advanced Python",
+        "description": "Deep dive into Python and data structures.",
+        "transcript": "We discuss unique keyword XYZUNIQUE123 in Python.",
+        "topics": ["python"],
+        "year": 2024,
+        "language": "en",
+        "duration_sec": 1800,
+        "published": "2024-02-01"
+    }
+    await es_service.index_episode(episode)
+    await es_service.client.indices.refresh(index=es_service.index)
+
+    request = SearchRequest(query="XYZUNIQUE123", page=1, page_size=10)
+    response = await es_service.search(request)
+
+    assert response.total >= 1
+    assert response.hits[0].episode_id == "ep_test_002"
+
+@pytest.mark.asyncio
+async def test_search_negative(es_service):
+    request = SearchRequest(query="АБВГДЕЖЗНЕІСНУЄ", page=1, page_size=10)
+    response = await es_service.search(request)
+
+    assert response.total == 0
+    assert len(response.hits) == 0
+
+@pytest.mark.asyncio
+async def test_highlighting(es_service):
+    episode = {
+        "episode_id": "ep_test_003",
+        "show_title": "Tech Talk",
+        "title": "Elasticsearch Guide",
+        "description": "Learn Elasticsearch from scratch.",
+        "transcript": "Full-text search engines...",
+        "topics": ["search"],
+        "year": 2024,
+        "language": "en",
+        "duration_sec": 1500,
+        "published": "2024-03-01"
+    }
+    await es_service.index_episode(episode)
+    await es_service.client.indices.refresh(index=es_service.index)
+
+    request = SearchRequest(query="Elasticsearch", page=1, page_size=10)
+    response = await es_service.search(request)
+
+    assert response.total >= 1
+    highlights = response.hits[0].highlights
+    assert "title" in highlights
+    assert any("<em>" in h for h in highlights["title"])
+
+@pytest.mark.asyncio
+async def test_facets(es_service):
+    await es_service.index_episode({
+        "episode_id": "ep_test_004",
+        "title": "Podcast One",
+        "topics": ["science"],
+        "year": 2023,
+        "published": "2023-01-01"
+    })
+    await es_service.index_episode({
+        "episode_id": "ep_test_005",
+        "title": "Podcast Two",
+        "topics": ["tech"],
+        "year": 2024,
+        "published": "2024-01-01"
+    })
+    await es_service.client.indices.refresh(index=es_service.index)
+
+    request = SearchRequest(query="Podcast", page=1, page_size=10)
+    response = await es_service.search(request)
+
+    assert "topics" in response.facets
+    assert "science" in response.facets["topics"]
+    assert "tech" in response.facets["topics"]
+
+@pytest.mark.asyncio
+async def test_suggest(es_service):
+    await es_service.index_episode({
+        "episode_id": "ep_test_006",
+        "title": "Machine Learning Basics",
+        "published": "2024-01-01"
+    })
+    await es_service.client.indices.refresh(index=es_service.index)
+
+    suggestions = await es_service.suggest("mach", field="title")
+    assert len(suggestions) > 0
+    assert any("Machine Learning Basics" in s.text for s in suggestions)
