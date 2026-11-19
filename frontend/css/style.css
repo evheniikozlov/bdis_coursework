@@ -1,202 +1,82 @@
-* {
-    margin: 0;
-    padding: 0;
-    box-sizing: border-box;
+/* Базова тема. Усі кольори та шрифти — змінні: темам достатньо перевизначити :root */
+:root {
+    --bg: #f5f5f5; --text: #333; --muted: #7f8c8d; --panel: #fff;
+    --head-bg: #2c3e50; --head-text: #fff; --title: #2c3e50;
+    --accent: #3498db; --accent-h: #2980b9; --on-accent: #fff;
+    --danger: #e74c3c; --danger-h: #c0392b; --ok: #27ae60; --score: #e67e22;
+    --tile: #ecf0f1; --input: #fff; --line: #eee; --field: #ddd; --hover: #f8f9fa;
+    --tag-bg: #e8f4fd; --tag-text: #2980b9; --hl: #fff3cd;
+    --radius: 8px; --r-sm: 4px; --r-btn: 4px; --shadow: 0 1px 3px rgba(0,0,0,.1);
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --head-font: var(--font); --num-font: var(--font);
 }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: var(--font); background: var(--bg); color: var(--text); line-height: 1.6; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background: #f5f5f5;
-    color: #333;
-    line-height: 1.6;
-}
+header { position: relative; background: var(--head-bg); color: var(--head-text); padding: 1rem 2rem; }
+header h1 { font-family: var(--head-font); font-size: 1.5rem; }
+header p { font-size: .85rem; opacity: .8; }
+#theme-select { position: absolute; top: 1rem; right: 1rem; padding: .3rem; border: 1px solid var(--field); border-radius: var(--r-sm); background: var(--input); color: var(--text); }
 
-header {
-    background: #2c3e50;
-    color: white;
-    padding: 1rem 2rem;
-}
+main { max-width: 1200px; margin: 1rem auto; padding: 0 1rem; }
+.panel { background: var(--panel); border-radius: var(--radius); padding: 1.5rem; margin-bottom: 1rem; box-shadow: var(--shadow); }
+.panel h2 { font-family: var(--head-font); font-size: 1.1rem; margin-bottom: 1rem; color: var(--title); }
 
-header h1 {
-    font-size: 1.5rem;
-}
+/* Кнопки */
+button { padding: .5rem 1rem; border: none; border-radius: var(--r-btn); cursor: pointer; font-size: .9rem; background: var(--accent); color: var(--on-accent); }
+button:hover { background: var(--accent-h); }
+#btn-stop { background: var(--danger); color: #fff; }
+#btn-stop:hover { background: var(--danger-h); }
+button:disabled { opacity: .5; cursor: not-allowed; }
 
-header p {
-    font-size: 0.85rem;
-    opacity: 0.8;
-}
+/* Генератор */
+.controls { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.controls input[type="range"] { flex: 1; min-width: 200px; }
+.status { padding: 2px 10px; border-radius: 12px; font-size: .8rem; color: #fff; background: #95a5a6; }
+.status.running { background: var(--ok); }
 
-main {
-    max-width: 1200px;
-    margin: 1rem auto;
-    padding: 0 1rem;
-}
+/* Статистика */
+.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem; }
+.stat { text-align: center; padding: 1rem; background: var(--tile); border-radius: var(--r-sm); }
+.stat-label { display: block; font-size: .8rem; color: var(--muted); margin-bottom: .25rem; }
+.stat-value { display: block; font-size: 1.5rem; font-weight: bold; color: var(--title); font-family: var(--num-font); }
 
-.panel {
-    background: white;
-    border-radius: 8px;
-    padding: 1.5rem;
-    margin-bottom: 1rem;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-}
+/* Пошук і фільтри */
+.search-bar { display: flex; gap: .5rem; margin-bottom: .75rem; }
+.search-bar input, .filters select { padding: .5rem; border: 1px solid var(--field); border-radius: var(--r-sm); font-size: .95rem; background: var(--input); color: var(--text); }
+.search-bar input { flex: 1; }
+.filters { display: flex; gap: .5rem; margin-bottom: 1rem; flex-wrap: wrap; align-items: center; }
+.filters select { padding: .4rem; }
+.filters label { font-size: .8rem; color: var(--muted); display: flex; align-items: center; gap: .3rem; }
+.facets { margin-bottom: .75rem; font-size: .85rem; }
+.facets b { margin-right: 4px; }
 
-.panel h2 {
-    font-size: 1.1rem;
-    margin-bottom: 1rem;
-    color: #2c3e50;
-}
+/* Результати та список епізодів */
+.search-hit, .episode-item { padding: .75rem; border-bottom: 1px solid var(--line); cursor: pointer; }
+.search-hit:last-child { border-bottom: none; }
+.search-hit:hover, .episode-item:hover, .rec-item:hover { background: var(--hover); }
+.search-hit h3 { font-size: 1rem; color: var(--title); }
+.episode-item h3 { font-size: .95rem; }
+.meta { font-size: .8rem; color: var(--muted); }
+.search-hit em { background: var(--hl); font-style: normal; padding: 0 2px; }
+.score { color: var(--score); font-size: .75rem; margin-left: 6px; }
+.topic-tag { display: inline-block; padding: 2px 8px; background: var(--tag-bg); color: var(--tag-text); border-radius: 12px; font-size: .75rem; margin-right: 4px; }
+.link { color: var(--tag-text); text-decoration: underline; cursor: pointer; }
+.pagination { display: flex; align-items: center; justify-content: center; gap: 1rem; margin-top: 1rem; }
 
-/* Generator controls */
-.controls {
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-    flex-wrap: wrap;
-}
+/* Модальне вікно */
+.modal { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: flex-start; justify-content: center; overflow: auto; padding: 2rem 1rem; z-index: 10; }
+.modal[hidden] { display: none; }
+.modal-box { background: var(--panel); border-radius: var(--radius); max-width: 800px; width: 100%; padding: 1.5rem; position: relative; }
+#modal-close { position: absolute; top: .5rem; right: .5rem; background: var(--muted); color: #fff; }
+.modal h2, .modal h4 { font-family: var(--head-font); color: var(--title); }
+.modal h2 { margin-bottom: .5rem; }
+.modal h4 { margin: 1rem 0 .4rem; }
+.chapters li { list-style: none; }
+.chapters b { font-family: monospace; margin-right: .5rem; }
+.transcript { max-height: 300px; overflow: auto; background: var(--tile); padding: .75rem; border-radius: var(--r-sm); font-size: .9rem; }
+.transcript p { margin-bottom: .5rem; }
+.rec-item { padding: .4rem; border-bottom: 1px solid var(--line); font-size: .9rem; cursor: pointer; }
 
-.controls input[type="range"] {
-    flex: 1;
-    min-width: 200px;
-}
-
-button {
-    padding: 0.5rem 1rem;
-    border: none;
-    border-radius: 4px;
-    cursor: pointer;
-    font-size: 0.9rem;
-    background: #3498db;
-    color: white;
-}
-
-button:hover {
-    background: #2980b9;
-}
-
-#btn-stop {
-    background: #e74c3c;
-}
-
-#btn-stop:hover {
-    background: #c0392b;
-}
-
-/* Stats grid */
-.stats-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-    gap: 1rem;
-}
-
-.stat {
-    text-align: center;
-    padding: 1rem;
-    background: #ecf0f1;
-    border-radius: 4px;
-}
-
-.stat-label {
-    display: block;
-    font-size: 0.8rem;
-    color: #7f8c8d;
-    margin-bottom: 0.25rem;
-}
-
-.stat-value {
-    display: block;
-    font-size: 1.5rem;
-    font-weight: bold;
-    color: #2c3e50;
-}
-
-/* Search */
-.search-bar {
-    display: flex;
-    gap: 0.5rem;
-    margin-bottom: 0.75rem;
-}
-
-.search-bar input {
-    flex: 1;
-    padding: 0.5rem;
-    border: 1px solid #ddd;
-    border-radius: 4px;
-    font-size: 0.95rem;
-}
-
-.filters {
-    display: flex;
-    gap: 0.5rem;
-    margin-bottom: 1rem;
-}
-
-.filters select {
-    padding: 0.4rem;
-    border: 1px solid #ddd;
-    border-radius: 4px;
-}
-
-/* Search results */
-.search-hit {
-    padding: 0.75rem;
-    border-bottom: 1px solid #eee;
-}
-
-.search-hit:last-child {
-    border-bottom: none;
-}
-
-.search-hit h3 {
-    font-size: 1rem;
-    color: #2c3e50;
-}
-
-.search-hit .meta {
-    font-size: 0.8rem;
-    color: #7f8c8d;
-}
-
-.search-hit em {
-    background: #fff3cd;
-    font-style: normal;
-    padding: 0 2px;
-}
-
-/* Episodes list */
-.episode-item {
-    padding: 0.75rem;
-    border-bottom: 1px solid #eee;
-    cursor: pointer;
-}
-
-.episode-item:hover {
-    background: #f8f9fa;
-}
-
-.episode-item h3 {
-    font-size: 0.95rem;
-}
-
-.episode-item .meta {
-    font-size: 0.8rem;
-    color: #7f8c8d;
-}
-
-.topic-tag {
-    display: inline-block;
-    padding: 2px 8px;
-    background: #e8f4fd;
-    color: #2980b9;
-    border-radius: 12px;
-    font-size: 0.75rem;
-    margin-right: 4px;
-}
-
-/* Pagination */
-.pagination {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 1rem;
-    margin-top: 1rem;
-}
+@media (max-width: 600px) { .controls input[type=range] { min-width: 100px; } .modal { padding: .5rem; } }

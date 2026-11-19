@@ -1,0 +1,16 @@
+/* «М’яка»: світла, заокруглена, фіолетовий акцент у стилі подкаст-застосунків */
+:root {
+    --bg: #f3f2fa; --text: #2b2a3a; --muted: #77758c; --panel: #fff;
+    --head-bg: #6d4aff; --head-text: #fff; --title: #2b2a3a;
+    --accent: #6d4aff; --accent-h: #5a38e6; --on-accent: #fff;
+    --danger: #ef5b7b; --danger-h: #d9456a; --ok: #2bb673; --score: #d9822b;
+    --tile: #f0edff; --input: #fff; --line: #ece9f7; --field: #d8d3ee; --hover: #f7f5ff;
+    --tag-bg: #ece8ff; --tag-text: #5a38e6; --hl: #ffe58a;
+    --radius: 18px; --r-sm: 12px; --r-btn: 999px; --shadow: 0 4px 20px rgba(80,60,160,.08);
+    --font: ui-rounded, "SF Pro Rounded", "Segoe UI", system-ui, sans-serif;
+}
+header { border-radius: 0 0 24px 24px; padding-bottom: 1.5rem; }
+.panel { padding: 1.75rem; }
+button { padding: .55rem 1.2rem; }
+.search-bar input { border-radius: 999px; padding: .55rem 1rem; }
+.status { border-radius: 999px; }

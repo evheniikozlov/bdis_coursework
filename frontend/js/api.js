@@ -2,7 +2,7 @@
  * API client — обгортка над fetch() для бекенду.
  */
 
-const API_BASE = window.location.origin + '/api';
+const API_BASE = new URLSearchParams(location.search).get('api') || (location.protocol === 'file:' ? 'http://localhost:8000/api' : location.origin + '/api');
 
 const api = {
     async get(path) {
