@@ -1,0 +1,14 @@
+/* «Ефір»: темна студійна консоль, бурштиновий акцент як на VU-метрі, Running — лампа on air */
+:root {
+    color-scheme: dark;
+    --bg: #1c2433; --text: #dfe6f0; --muted: #8b98ad; --panel: #263247;
+    --head-bg: #141b27; --head-text: #f3f6fb; --title: #f3f6fb;
+    --accent: #e9a93b; --accent-h: #f2bd5e; --on-accent: #1c2433;
+    --danger: #e05a5a; --danger-h: #c94848; --ok: #e5484d; --score: #f2c46d;
+    --tile: #1c2433; --input: #1c2433; --line: #34425a; --field: #3f4e69; --hover: #2d3b52;
+    --tag-bg: #34425a; --tag-text: #f2c46d; --hl: #6b5316; --shadow: none;
+    --num-font: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+header { border-bottom: 3px solid var(--accent); }
+.stat-value { color: var(--accent); }
+.status.running { box-shadow: 0 0 10px var(--ok); }
