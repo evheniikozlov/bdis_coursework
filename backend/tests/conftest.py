@@ -35,5 +35,4 @@ def sample_episode() -> dict:
         "published": "2024-01-15",
         "year": 2024,
         "duration_sec": 3600,
-        "language": "en",
     }

@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     corpus_path: str = "data_generation/test_output.jsonl"
     default_generator_speed: int = 100
 
-    model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
+    model_config = {"env_file": ".env", "env_file_encoding": "utf-8", "extra": "ignore"}
 
 
 settings = Settings()

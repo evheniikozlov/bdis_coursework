@@ -73,7 +73,7 @@ UPSERT_HOSTS = """
 UNWIND $hosts AS row
 MATCH (s:Show {show_id: row.show_id})
 MERGE (p:Person {person_id: row.person_id})
-ON CREATE SET p.name = ''
+SET p.name = CASE WHEN row.name <> '' THEN row.name ELSE coalesce(p.name, '') END
 MERGE (p)-[:HOSTS]->(s)
 """
 
@@ -170,6 +170,88 @@ RETURN a.person_id AS `from`, b.person_id AS `to`, count(DISTINCT e) AS weight
 ORDER BY weight DESC
 """
 
+# ---------------------------------------------------------------------------
+# Нові графові запити (багаторівневі зв'язки)
+# ---------------------------------------------------------------------------
+
+# Пошук гостей по імені + кількість появ та шоу (2 рівні: Person→Episode→Show)
+SEARCH_PERSONS = """
+MATCH (p:Person)
+WHERE toLower(p.name) CONTAINS toLower($name)
+OPTIONAL MATCH (p)-[:APPEARED_IN]->(e:Episode)-[:BELONGS_TO]->(s:Show)
+WITH p, count(DISTINCT e) AS episodes, count(DISTINCT s) AS shows
+RETURN p.person_id AS person_id, p.name AS name, episodes, shows
+ORDER BY episodes DESC
+LIMIT $limit
+"""
+
+# Спільні гості між двома шоу — 4 рівні зв'язків:
+# (Show1) ← [:BELONGS_TO] - (Episode1) ← [:APPEARED_IN] - (Guest)
+#   - [:APPEARED_IN] → (Episode2) - [:BELONGS_TO] → (Show2)
+COMMON_GUESTS = """
+MATCH (s1:Show {show_id: $show_id_1})<-[:BELONGS_TO]-(e1:Episode)
+      <-[:APPEARED_IN]-(g:Person)-[:APPEARED_IN]->(e2:Episode)
+      -[:BELONGS_TO]->(s2:Show {show_id: $show_id_2})
+WHERE s1 <> s2
+WITH g, collect(DISTINCT e1.title)[..5] AS show1_episodes,
+        collect(DISTINCT e2.title)[..5] AS show2_episodes,
+        count(DISTINCT e1) + count(DISTINCT e2) AS total_appearances
+RETURN g.person_id AS person_id, g.name AS name,
+       show1_episodes, show2_episodes, total_appearances
+ORDER BY total_appearances DESC
+"""
+
+# Найкоротший шлях між двома гостями через спільні епізоди — shortestPath
+SHORTEST_PATH = """
+MATCH (p1:Person {person_id: $person_id_1}),
+      (p2:Person {person_id: $person_id_2}),
+      path = shortestPath((p1)-[:APPEARED_IN|BELONGS_TO*]-(p2))
+RETURN [n IN nodes(path) |
+  CASE
+    WHEN n:Person  THEN {type: 'person',  id: n.person_id,  label: n.name}
+    WHEN n:Episode THEN {type: 'episode', id: n.episode_id, label: n.title}
+    WHEN n:Show    THEN {type: 'show',    id: n.show_id,    label: n.show_title}
+  END
+] AS path_nodes,
+length(path) AS path_length
+"""
+
+# Топ гостей по різноманітності шоу — 3 рівні: Person → Episode → Show
+TOP_GUESTS = """
+MATCH (p:Person)-[:APPEARED_IN]->(e:Episode)-[:BELONGS_TO]->(s:Show)
+WITH p, count(DISTINCT s) AS shows_count, count(DISTINCT e) AS episodes_count,
+     collect(DISTINCT s.show_title)[..5] AS show_names
+WHERE shows_count > 1
+RETURN p.person_id AS person_id, p.name AS name,
+       shows_count, episodes_count, show_names
+ORDER BY shows_count DESC, episodes_count DESC
+LIMIT $limit
+"""
+
+# Список шоу зі статистикою (к-сть епізодів, к-сть унікальних гостей)
+LIST_SHOWS_ALL = """
+MATCH (s:Show)
+OPTIONAL MATCH (e:Episode)-[:BELONGS_TO]->(s)
+OPTIONAL MATCH (p:Person)-[:APPEARED_IN]->(e)
+WITH s, count(DISTINCT e) AS episode_count, count(DISTINCT p) AS guest_count
+RETURN s.show_id AS show_id, s.show_title AS show_title, s.topics AS topics,
+       episode_count, guest_count
+ORDER BY episode_count DESC
+LIMIT $limit
+"""
+
+LIST_SHOWS_BY_TOPIC = """
+MATCH (s:Show)
+WHERE $topic IN s.topics
+OPTIONAL MATCH (e:Episode)-[:BELONGS_TO]->(s)
+OPTIONAL MATCH (p:Person)-[:APPEARED_IN]->(e)
+WITH s, count(DISTINCT e) AS episode_count, count(DISTINCT p) AS guest_count
+RETURN s.show_id AS show_id, s.show_title AS show_title, s.topics AS topics,
+       episode_count, guest_count
+ORDER BY episode_count DESC
+LIMIT $limit
+"""
+
 # Агрегація count() без групування завжди повертає рівно один рядок
 # (з 0, якщо вузлів немає), тому ланцюжок MATCH ... WITH count(...) не
 # "обривається" на порожній базі. Neo4j бере ці лічильники зі сховища
@@ -221,8 +303,13 @@ def build_graph_rows(episodes: list[dict[str, Any]]) -> dict[str, list[dict[str,
                 "duration_sec": int(ep.get("duration_sec") or 0),
             }
         )
-        for host_id in ep.get("host_ids") or []:
-            hosts.append({"person_id": host_id, "show_id": show_id})
+        host_names = ep.get("host_names") or []
+        for i, host_id in enumerate(ep.get("host_ids") or []):
+            hosts.append({
+                "person_id": host_id,
+                "show_id": show_id,
+                "name": host_names[i] if i < len(host_names) else "",
+            })
 
         names = ep.get("guest_names") or []
         for i, guest_id in enumerate(ep.get("guest_ids") or []):
@@ -388,6 +475,34 @@ class Neo4jService(Neo4jServiceBase):
             "edges": edges,
         }
 
+    async def search_persons(
+        self, name: str, limit: int = 20
+    ) -> list[dict[str, Any]]:
+        return await self._read_all(SEARCH_PERSONS, name=name, limit=max(1, int(limit)))
+
+    async def common_guests(
+        self, show_id_1: str, show_id_2: str
+    ) -> list[dict[str, Any]]:
+        return await self._read_all(COMMON_GUESTS, show_id_1=show_id_1, show_id_2=show_id_2)
+
+    async def shortest_path(
+        self, person_id_1: str, person_id_2: str
+    ) -> dict[str, Any]:
+        rows = await self._read_all(SHORTEST_PATH, person_id_1=person_id_1, person_id_2=person_id_2)
+        if not rows:
+            return {"path_nodes": [], "path_length": -1}
+        return rows[0]
+
+    async def top_guests(self, limit: int = 20) -> list[dict[str, Any]]:
+        return await self._read_all(TOP_GUESTS, limit=max(1, int(limit)))
+
+    async def list_shows(
+        self, topic: str | None = None, limit: int = 50
+    ) -> list[dict[str, Any]]:
+        if topic:
+            return await self._read_all(LIST_SHOWS_BY_TOPIC, topic=topic, limit=max(1, int(limit)))
+        return await self._read_all(LIST_SHOWS_ALL, limit=max(1, int(limit)))
+
     async def total_nodes(self) -> dict[str, int]:
         rows = await self._read_all(TOTAL_NODES)
         if not rows:
@@ -398,3 +513,8 @@ class Neo4jService(Neo4jServiceBase):
             "episodes": row["episodes"],
             "shows": row["shows"],
         }
+
+    async def drop_all(self) -> None:
+        async with self._require_driver().session() as session:
+            await session.run("MATCH (n) DETACH DELETE n")
+        log.info("Neo4j: all nodes deleted")

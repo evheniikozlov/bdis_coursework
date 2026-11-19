@@ -15,7 +15,17 @@ class ElasticService:
         self.index = "podcasts_episodes"
 
     async def startup(self) -> None:
+        # Підняти watermark щоб ES не блокував шарди на заповненому диску
+        await self.client.cluster.put_settings(persistent={
+            "cluster.routing.allocation.disk.watermark.low": "90%",
+            "cluster.routing.allocation.disk.watermark.high": "95%",
+            "cluster.routing.allocation.disk.watermark.flood_stage": "97%",
+        })
+
         mapping = {
+            "settings": {
+                "number_of_replicas": 0,         # single node — репліки не потрібні
+            },
             "mappings": {
                 "properties": {
                     "episode_id": {"type": "keyword"},
@@ -27,7 +37,6 @@ class ElasticService:
                     "guest_names": {"type": "text"},
                     "topics": {"type": "keyword"},
                     "year": {"type": "integer"},
-                    "language": {"type": "keyword"},
                     "duration_sec": {"type": "integer"},
                     "published": {"type": "date", "format": "yyyy-MM-dd"}
                 }
@@ -56,7 +65,6 @@ class ElasticService:
             "guest_names": guest_names_str,
             "topics": episode.get("topics", []),
             "year": episode.get("year"),
-            "language": episode.get("language", ""),
             "duration_sec": episode.get("duration_sec", 0),
             "published": episode.get("published", "")
         }
@@ -78,7 +86,6 @@ class ElasticService:
                 "guest_names": guest_names_str,
                 "topics": episode.get("topics", []),
                 "year": episode.get("year"),
-                "language": episode.get("language", ""),
                 "duration_sec": episode.get("duration_sec", 0),
                 "published": episode.get("published", "")
             }
@@ -97,8 +104,13 @@ class ElasticService:
             filters.append({"term": {"topics": request.topic}})
         if request.year:
             filters.append({"term": {"year": request.year}})
-        if request.language:
-            filters.append({"term": {"language": request.language}})
+        if request.min_duration or request.max_duration:
+            duration_range: dict = {}
+            if request.min_duration:
+                duration_range["gte"] = request.min_duration
+            if request.max_duration:
+                duration_range["lte"] = request.max_duration
+            filters.append({"range": {"duration_sec": duration_range}})
 
         body = {
             "query": {
@@ -156,7 +168,7 @@ class ElasticService:
         if "topics" in aggs:
             facets["topics"] = {bucket["key"]: bucket["doc_count"] for bucket in aggs["topics"]["buckets"]}
         if "years" in aggs:
-            facets["year"] = {str(bucket["key"]): bucket["doc_count"] for bucket in aggs["years"]["buckets"]}
+            facets["years"] = {str(bucket["key"]): bucket["doc_count"] for bucket in aggs["years"]["buckets"]}
 
         return SearchResponse(
             hits=hits,
@@ -183,5 +195,13 @@ class ElasticService:
         return suggestions
 
     async def total_indexed(self) -> int:
-        result = await self.client.count(index=self.index)
-        return result["count"]
+        try:
+            result = await self.client.count(index=self.index)
+            return result["count"]
+        except Exception:
+            return 0
+
+    async def drop_all(self) -> None:
+        if await self.client.indices.exists(index=self.index):
+            await self.client.indices.delete(index=self.index)
+        await self.startup()

@@ -16,7 +16,6 @@ router = APIRouter(prefix="/api", tags=["episodes"])
 @router.get("/episodes", response_model=PaginatedResponse[EpisodeListItem])
 async def list_episodes(
     topic: str | None = None,
-    language: str | None = None,
     year: int | None = None,
     min_duration: int | None = None,
     max_duration: int | None = None,
@@ -26,7 +25,6 @@ async def list_episodes(
 ):
     return await mongo.list_episodes(
         topic=topic,
-        language=language,
         year=year,
         min_duration=min_duration,
         max_duration=max_duration,

@@ -3,6 +3,7 @@ services:
   mongo-configsvr:
     image: mongo:7
     container_name: bdis_mongo_configsvr
+    hostname: mongo-configsvr
     command: mongod --configsvr --replSet configRS --port 27019 --bind_ip_all
     volumes:
       - mongo_configsvr_data:/data/configdb
@@ -12,6 +13,7 @@ services:
   mongo-shard1:
     image: mongo:7
     container_name: bdis_mongo_shard1
+    hostname: mongo-shard1
     command: mongod --shardsvr --replSet shard1RS --port 27018 --bind_ip_all
     volumes:
       - mongo_shard1_data:/data/db
@@ -21,6 +23,7 @@ services:
   mongo-shard2:
     image: mongo:7
     container_name: bdis_mongo_shard2
+    hostname: mongo-shard2
     command: mongod --shardsvr --replSet shard2RS --port 27018 --bind_ip_all
     volumes:
       - mongo_shard2_data:/data/db
@@ -30,18 +33,16 @@ services:
   mongo-shard3:
     image: mongo:7
     container_name: bdis_mongo_shard3
+    hostname: mongo-shard3
     command: mongod --shardsvr --replSet shard3RS --port 27018 --bind_ip_all
     volumes:
       - mongo_shard3_data:/data/db
     networks:
       - bdis_net
 
-  mongos:
+  mongo-init:
     image: mongo:7
-    container_name: bdis_mongos
-    command: mongos --configdb configRS/mongo-configsvr:27019 --port 27017 --bind_ip_all
-    ports:
-      - "27017:27017"
+    container_name: bdis_mongo_init
     depends_on:
       - mongo-configsvr
       - mongo-shard1
@@ -49,6 +50,88 @@ services:
       - mongo-shard3
     networks:
       - bdis_net
+    restart: "no"
+    entrypoint: ["bash", "-c"]
+    command:
+      - |
+        # Wait until mongod instances are reachable
+        echo "Waiting for MongoDB nodes..."
+        for host_port in mongo-configsvr:27019 mongo-shard1:27018 mongo-shard2:27018 mongo-shard3:27018; do
+          until mongosh --host $${host_port%%:*} --port $${host_port##*:} --eval 'db.runCommand({ping:1})' --quiet 2>/dev/null; do
+            echo "  waiting for $$host_port..."
+            sleep 2
+          done
+          echo "  $$host_port is up"
+        done
+
+        echo "=== Initializing config server replica set ==="
+        mongosh --host mongo-configsvr --port 27019 --eval '
+          try { rs.status(); print("configRS already initialized"); }
+          catch(e) { rs.initiate({_id:"configRS",configsvr:true,members:[{_id:0,host:"mongo-configsvr:27019"}]}); }
+        '
+
+        echo "=== Initializing shard1 ==="
+        mongosh --host mongo-shard1 --port 27018 --eval '
+          try { rs.status(); print("shard1RS already initialized"); }
+          catch(e) { rs.initiate({_id:"shard1RS",members:[{_id:0,host:"mongo-shard1:27018"}]}); }
+        '
+
+        echo "=== Initializing shard2 ==="
+        mongosh --host mongo-shard2 --port 27018 --eval '
+          try { rs.status(); print("shard2RS already initialized"); }
+          catch(e) { rs.initiate({_id:"shard2RS",members:[{_id:0,host:"mongo-shard2:27018"}]}); }
+        '
+
+        echo "=== Initializing shard3 ==="
+        mongosh --host mongo-shard3 --port 27018 --eval '
+          try { rs.status(); print("shard3RS already initialized"); }
+          catch(e) { rs.initiate({_id:"shard3RS",members:[{_id:0,host:"mongo-shard3:27018"}]}); }
+        '
+
+        echo "Waiting for primaries to be elected..."
+        sleep 5
+
+        echo "=== Init complete ==="
+
+  mongos:
+    image: mongo:7
+    container_name: bdis_mongos
+    hostname: mongos
+    command: mongos --configdb configRS/mongo-configsvr:27019 --port 27017 --bind_ip_all
+    ports:
+      - "27017:27017"
+    depends_on:
+      mongo-init:
+        condition: service_completed_successfully
+    networks:
+      - bdis_net
+
+  mongo-shard-init:
+    image: mongo:7
+    container_name: bdis_mongo_shard_init
+    depends_on:
+      - mongos
+    networks:
+      - bdis_net
+    restart: "no"
+    entrypoint: ["bash", "-c"]
+    command:
+      - |
+        echo "Waiting for mongos..."
+        until mongosh --host mongos --port 27017 --eval 'db.runCommand({ping:1})' --quiet 2>/dev/null; do
+          sleep 2
+          echo "  still waiting for mongos..."
+        done
+
+        echo "=== Adding shards to mongos ==="
+        mongosh --host mongos --port 27017 --eval '
+          sh.addShard("shard1RS/mongo-shard1:27018");
+          sh.addShard("shard2RS/mongo-shard2:27018");
+          sh.addShard("shard3RS/mongo-shard3:27018");
+          sh.status();
+        '
+
+        echo "=== Sharded cluster ready ==="
 
   # ----- Elasticsearch -----
   elasticsearch:

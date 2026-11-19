@@ -34,7 +34,7 @@ async def test_index_and_count(es_service):
         "transcript": "Hello and welcome to the ML podcast XYZUNIQUE123.",
         "topics": ["ml", "ai"],
         "year": 2024,
-        "language": "en",
+
         "duration_sec": 1200,
         "published": "2024-01-01"
     }
@@ -55,7 +55,7 @@ async def test_search_positive(es_service):
         "transcript": "We discuss unique keyword XYZUNIQUE123 in Python.",
         "topics": ["python"],
         "year": 2024,
-        "language": "en",
+
         "duration_sec": 1800,
         "published": "2024-02-01"
     }
@@ -86,7 +86,7 @@ async def test_highlighting(es_service):
         "transcript": "Full-text search engines...",
         "topics": ["search"],
         "year": 2024,
-        "language": "en",
+
         "duration_sec": 1500,
         "published": "2024-03-01"
     }

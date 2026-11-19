@@ -70,7 +70,6 @@ class MongoServiceStub(MongoServiceBase):
     async def list_episodes(
         self,
         topic: str | None = None,
-        language: str | None = None,
         year: int | None = None,
         min_duration: int | None = None,
         max_duration: int | None = None,
@@ -80,8 +79,6 @@ class MongoServiceStub(MongoServiceBase):
         items = list(self._episodes.values())
         if topic:
             items = [e for e in items if topic in e.get("topics", [])]
-        if language:
-            items = [e for e in items if e.get("language") == language]
         if year:
             items = [e for e in items if e.get("year") == year]
         if min_duration:
@@ -156,6 +153,10 @@ class MongoServiceStub(MongoServiceBase):
     async def total_count(self) -> int:
         return len(self._episodes)
 
+    async def drop_all(self) -> None:
+        self._episodes.clear()
+        self._shows.clear()
+
 
 # ---------------------------------------------------------------------------
 # Elasticsearch Stub
@@ -224,6 +225,9 @@ class ElasticServiceStub(ElasticServiceBase):
 
     async def total_indexed(self) -> int:
         return len(self._docs)
+
+    async def drop_all(self) -> None:
+        self._docs.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -351,12 +355,91 @@ class Neo4jServiceStub(Neo4jServiceBase):
     ) -> dict[str, Any]:
         return {"center": person_id, "nodes": [], "edges": []}
 
+    async def search_persons(
+        self, name: str, limit: int = 20
+    ) -> list[dict[str, Any]]:
+        name_lower = name.lower()
+        results = []
+        for p in self._persons.values():
+            if name_lower in p.get("name", "").lower():
+                ep_count = sum(
+                    1 for ep in self._episodes.values()
+                    if p["person_id"] in ep.get("guest_ids", [])
+                )
+                results.append({
+                    "person_id": p["person_id"],
+                    "name": p.get("name", ""),
+                    "episodes": ep_count,
+                    "shows": 0,
+                })
+        results.sort(key=lambda x: x["episodes"], reverse=True)
+        return results[:limit]
+
+    async def common_guests(
+        self, show_id_1: str, show_id_2: str
+    ) -> list[dict[str, Any]]:
+        eps1 = [e for e in self._episodes.values() if e.get("show_id") == show_id_1]
+        eps2 = [e for e in self._episodes.values() if e.get("show_id") == show_id_2]
+        guests1 = {gid for e in eps1 for gid in e.get("guest_ids", [])}
+        guests2 = {gid for e in eps2 for gid in e.get("guest_ids", [])}
+        common = guests1 & guests2
+        return [
+            {"person_id": gid, "name": self._persons.get(gid, {}).get("name", ""),
+             "show1_episodes": [], "show2_episodes": [], "total_appearances": 0}
+            for gid in common
+        ]
+
+    async def shortest_path(
+        self, person_id_1: str, person_id_2: str
+    ) -> dict[str, Any]:
+        return {"path_nodes": [], "path_length": -1}
+
+    async def top_guests(self, limit: int = 20) -> list[dict[str, Any]]:
+        counts: dict[str, set] = {}
+        ep_counts: dict[str, int] = {}
+        for ep in self._episodes.values():
+            show_id = ep.get("show_id", "")
+            for gid in ep.get("guest_ids", []):
+                counts.setdefault(gid, set()).add(show_id)
+                ep_counts[gid] = ep_counts.get(gid, 0) + 1
+        results = [
+            {"person_id": gid, "name": self._persons.get(gid, {}).get("name", ""),
+             "shows_count": len(shows), "episodes_count": ep_counts.get(gid, 0),
+             "show_names": []}
+            for gid, shows in counts.items() if len(shows) > 1
+        ]
+        results.sort(key=lambda x: (x["shows_count"], x["episodes_count"]), reverse=True)
+        return results[:limit]
+
+    async def list_shows(
+        self, topic: str | None = None, limit: int = 50
+    ) -> list[dict[str, Any]]:
+        results = []
+        for s in self._shows.values():
+            if topic and topic not in s.get("topics", []):
+                continue
+            ep_count = sum(1 for e in self._episodes.values() if e.get("show_id") == s["show_id"])
+            results.append({
+                "show_id": s["show_id"],
+                "show_title": s.get("show_title", ""),
+                "topics": s.get("topics", []),
+                "episode_count": ep_count,
+                "guest_count": 0,
+            })
+        results.sort(key=lambda x: x["episode_count"], reverse=True)
+        return results[:limit]
+
     async def total_nodes(self) -> dict[str, int]:
         return {
             "persons": len(self._persons),
             "episodes": len(self._episodes),
             "shows": len(self._shows),
         }
+
+    async def drop_all(self) -> None:
+        self._persons.clear()
+        self._episodes.clear()
+        self._shows.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -417,6 +500,10 @@ class RedisServiceStub(RedisServiceBase):
             cache_misses=self._stats.get("cache_misses", 0),
             hit_rate=hits / total if total > 0 else 0.0,
         )
+
+    async def reset_stats(self) -> None:
+        self._stats = {"total_queries": 0, "cache_hits": 0, "cache_misses": 0}
+        self._cache.clear()
 
     async def set_generator_speed(self, records_per_sec: int) -> None:
         self._generator_speed = records_per_sec

@@ -84,6 +84,9 @@ class RedisService(RedisServiceBase):
             hit_rate=hits / total if total > 0 else 0.0,
         )
 
+    async def reset_stats(self) -> None:
+        await self._redis.delete("stat:total_queries", "stat:cache_hits", "stat:cache_misses", "stat:total_records")
+
     # --- Конфігурація генератора ---
 
     async def set_generator_speed(self, records_per_sec: int) -> None:

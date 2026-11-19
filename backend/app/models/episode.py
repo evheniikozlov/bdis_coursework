@@ -13,12 +13,12 @@ class EpisodeCreate(BaseModel):
     description: str
     topics: list[str]
     host_ids: list[str]
+    host_names: list[str] = []
     guest_ids: list[str] = []
     guest_names: list[str] = []
     published: str  # ISO date string
     year: int
     duration_sec: int
-    language: str
 
 
 class Episode(EpisodeCreate):
@@ -63,7 +63,6 @@ class EpisodeListItem(BaseModel):
     guest_names: list[str] = []
     published: str
     duration_sec: int
-    language: str
 
 
 class EpisodeCard(Episode):

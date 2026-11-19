@@ -15,17 +15,24 @@ async def search(
     redis: RedisServiceBase = Depends(get_redis_service),
     elastic: ElasticServiceBase = Depends(get_elastic_service),
 ):
+    # Ключ кешу враховує всі параметри запиту
+    cache_key = f"{request.query}|{request.topic}|{request.year}|{request.min_duration}|{request.max_duration}|{request.page}|{request.page_size}"
+
+    await redis.incr_stat("total_queries")
+
     # Перевірити кеш
-    cached = await redis.get_cached(request.query)
+    cached = await redis.get_cached(cache_key)
     if cached is not None:
+        await redis.incr_stat("cache_hits")
         return SearchResponse(**cached)
+
+    await redis.incr_stat("cache_misses")
 
     # Пошук в Elasticsearch
     result = await elastic.search(request)
 
     # Зберегти в кеш
-    await redis.set_cached(request.query, result.model_dump())
-    await redis.incr_stat("total_queries")
+    await redis.set_cached(cache_key, result.model_dump())
 
     return result
 

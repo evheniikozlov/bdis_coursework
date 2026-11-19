@@ -29,6 +29,7 @@ const api = {
     getSpeed() { return this.get('/generator/speed'); },
     startGenerator() { return this.post('/generator/start', {}); },
     stopGenerator() { return this.post('/generator/stop', {}); },
+    resetData() { return this.post('/generator/reset', {}); },
 
     // Episodes
     listEpisodes(params = {}) {
@@ -52,4 +53,16 @@ const api = {
     // Recommendations
     recommendByTopic(showId) { return this.get('/recommendations/by-topic/' + showId); },
     recommendByGuest(episodeId) { return this.get('/recommendations/by-guest/' + episodeId); },
+
+    // Graph queries (Neo4j)
+    searchPersons(name, limit = 20) { return this.get(`/graph/search-persons?name=${encodeURIComponent(name)}&limit=${limit}`); },
+    commonGuests(show1, show2) { return this.get(`/graph/common-guests?show1=${encodeURIComponent(show1)}&show2=${encodeURIComponent(show2)}`); },
+    shortestPath(person1, person2) { return this.get(`/graph/shortest-path?person1=${encodeURIComponent(person1)}&person2=${encodeURIComponent(person2)}`); },
+    topGuests(limit = 20) { return this.get(`/graph/top-guests?limit=${limit}`); },
+    listShows(topic, limit = 50) {
+        const qs = new URLSearchParams();
+        if (topic) qs.set('topic', topic);
+        qs.set('limit', limit);
+        return this.get('/graph/shows?' + qs.toString());
+    },
 };

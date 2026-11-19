@@ -22,6 +22,7 @@
                 <span id="speed-value">100</span>
                 <button id="btn-start">Start</button>
                 <button id="btn-stop">Stop</button>
+                <button id="btn-reset">Reset</button>
                 <span>Завантажено: <b id="gen-loaded">0</b></span>
             </div>
         </section>
@@ -41,11 +42,11 @@
             </div>
         </section>
 
-        <!-- Пошук -->
+        <!-- Пошук та епізоди (єдина секція) -->
         <section class="panel" id="search-panel">
-            <h2>Пошук</h2>
+            <h2>Епізоди</h2>
             <div class="search-bar">
-                <input type="text" id="search-input" placeholder="Пошук по подкастах...">
+                <input type="text" id="search-input" placeholder="Пошук по назві, опису, транскрипту, гостях...">
                 <button id="btn-search">Шукати</button>
             </div>
             <div class="filters">
@@ -63,28 +64,75 @@
                     <option value="2024">2024</option>
                     <option value="2023">2023</option>
                 </select>
-                <select id="filter-lang">
-                    <option value="">Всі мови</option>
-                    <option value="uk">uk</option>
-                    <option value="en">en</option>
-                </select>
                 <label>Від <input type="range" id="dur-min" min="5" max="180" value="5"> <span id="dur-min-val">5</span> хв</label>
                 <label>До <input type="range" id="dur-max" min="5" max="180" value="180"> <span id="dur-max-val">180</span> хв</label>
             </div>
             <div id="facets" class="facets"></div>
-            <div id="search-results"></div>
-        </section>
-
-        <!-- Список епізодів -->
-        <section class="panel" id="episodes-panel">
-            <h2>Епізоди</h2>
-            <div id="episodes-list"></div>
+            <div id="results-info"></div>
+            <div id="results-list"></div>
             <div class="pagination">
                 <button id="btn-prev">Prev</button>
                 <span id="page-info">1 / 1</span>
                 <button id="btn-next">Next</button>
             </div>
         </section>
+        <!-- Гості (Neo4j графові запити) -->
+        <section class="panel" id="guests-panel">
+            <h2>Гості <span class="meta">(Neo4j)</span></h2>
+
+            <!-- Пошук гостя по імені -->
+            <div class="search-bar">
+                <input type="text" id="guest-search" placeholder="Пошук гостя по імені...">
+                <button id="btn-guest-search">Шукати</button>
+            </div>
+            <div id="guest-results"></div>
+
+            <!-- Топ гостей (Person → Episode → Show, 3 рівні) -->
+            <h3>Топ гостей по різноманітності шоу</h3>
+            <p class="meta">Запит: Person → Episode → Show (3 рівні зв'язків)</p>
+            <button id="btn-top-guests">Завантажити</button>
+            <div id="top-guests-results"></div>
+
+            <!-- Найкоротший шлях між гостями (shortestPath) -->
+            <h3>Зв'язок між гостями</h3>
+            <p class="meta">Запит: shortestPath через спільні епізоди</p>
+            <div class="search-bar">
+                <input type="text" id="path-person1" placeholder="ID гостя 1 (напр. p_00010)">
+                <input type="text" id="path-person2" placeholder="ID гостя 2 (напр. p_00050)">
+                <button id="btn-shortest-path">Знайти шлях</button>
+            </div>
+            <div id="path-results"></div>
+        </section>
+
+        <!-- Шоу (Neo4j графові запити) -->
+        <section class="panel" id="shows-panel">
+            <h2>Шоу <span class="meta">(Neo4j)</span></h2>
+
+            <!-- Список шоу -->
+            <div class="filters">
+                <select id="show-topic-filter">
+                    <option value="">Всі теми</option>
+                    <option value="ml">ML</option>
+                    <option value="startups">Startups</option>
+                    <option value="history">History</option>
+                    <option value="science">Science</option>
+                    <option value="cinema">Cinema</option>
+                </select>
+                <button id="btn-load-shows">Завантажити</button>
+            </div>
+            <div id="shows-list"></div>
+
+            <!-- Спільні гості між двома шоу (4 рівні зв'язків) -->
+            <h3>Спільні гості між шоу</h3>
+            <p class="meta">Запит: Show ← Episode ← Person → Episode → Show (4 рівні зв'язків)</p>
+            <div class="search-bar">
+                <input type="text" id="common-show1" placeholder="ID шоу 1 (напр. show_0001)">
+                <input type="text" id="common-show2" placeholder="ID шоу 2 (напр. show_0010)">
+                <button id="btn-common-guests">Знайти спільних гостей</button>
+            </div>
+            <div id="common-guests-results"></div>
+        </section>
+
     </main>
 
     <!-- Модальне вікно: картка епізоду / сторінка гостя -->

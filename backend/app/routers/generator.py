@@ -68,10 +68,34 @@ async def stop_generator():
     return {"status": "stopped"}
 
 
+@router.post("/reset")
+async def reset_data(
+    mongo: MongoServiceBase = Depends(get_mongo_service),
+    elastic: ElasticServiceBase = Depends(get_elastic_service),
+    neo4j: Neo4jServiceBase = Depends(get_neo4j_service),
+    redis: RedisServiceBase = Depends(get_redis_service),
+):
+    global _loader, _task
+    if _task is not None and not _task.done():
+        if _loader is not None:
+            _loader.stop()
+        _task.cancel()
+    _loader = None
+    _task = None
+
+    await mongo.drop_all()
+    await elastic.drop_all()
+    await neo4j.drop_all()
+    await redis.invalidate("")
+    await redis.reset_stats()
+    log.info("All data reset")
+    return {"status": "reset"}
+
+
 @router.get("/status", response_model=GeneratorStatus)
 async def generator_status(
     redis: RedisServiceBase = Depends(get_redis_service),
 ):
     speed = await redis.get_generator_speed()
     running = _task is not None and not _task.done()
-    return GeneratorStatus(running=running, speed=speed, total_loaded=0)
+    return GeneratorStatus(running=running, speed=speed, total_loaded=_loader.total_loaded if _loader else 0)

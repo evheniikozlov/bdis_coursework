@@ -53,7 +53,6 @@ class MongoServiceBase(ABC):
     async def list_episodes(
         self,
         topic: str | None = None,
-        language: str | None = None,
         year: int | None = None,
         min_duration: int | None = None,
         max_duration: int | None = None,
@@ -81,6 +80,9 @@ class MongoServiceBase(ABC):
 
     @abstractmethod
     async def total_count(self) -> int: ...
+
+    @abstractmethod
+    async def drop_all(self) -> None: ...
 
 
 # ---------------------------------------------------------------------------
@@ -113,6 +115,9 @@ class ElasticServiceBase(ABC):
 
     @abstractmethod
     async def total_indexed(self) -> int: ...
+
+    @abstractmethod
+    async def drop_all(self) -> None: ...
 
 
 # ---------------------------------------------------------------------------
@@ -159,7 +164,35 @@ class Neo4jServiceBase(ABC):
     ) -> dict[str, Any]: ...
 
     @abstractmethod
+    async def search_persons(
+        self, name: str, limit: int = 20
+    ) -> list[dict[str, Any]]: ...
+
+    @abstractmethod
+    async def common_guests(
+        self, show_id_1: str, show_id_2: str
+    ) -> list[dict[str, Any]]: ...
+
+    @abstractmethod
+    async def shortest_path(
+        self, person_id_1: str, person_id_2: str
+    ) -> dict[str, Any]: ...
+
+    @abstractmethod
+    async def top_guests(
+        self, limit: int = 20
+    ) -> list[dict[str, Any]]: ...
+
+    @abstractmethod
+    async def list_shows(
+        self, topic: str | None = None, limit: int = 50
+    ) -> list[dict[str, Any]]: ...
+
+    @abstractmethod
     async def total_nodes(self) -> dict[str, int]: ...
+
+    @abstractmethod
+    async def drop_all(self) -> None: ...
 
 
 # ---------------------------------------------------------------------------
@@ -204,6 +237,9 @@ class RedisServiceBase(ABC):
 
     @abstractmethod
     async def get_generator_speed(self) -> int: ...
+
+    @abstractmethod
+    async def reset_stats(self) -> None: ...
 
     # --- Нормалізація запитів ---
 

@@ -7,7 +7,8 @@ class SearchRequest(BaseModel):
     query: str
     topic: str | None = None
     year: int | None = None
-    language: str | None = None
+    min_duration: int | None = None
+    max_duration: int | None = None
     page: int = 1
     page_size: int = 20
 

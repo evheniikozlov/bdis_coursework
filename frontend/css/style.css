@@ -79,4 +79,21 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .transcript p { margin-bottom: .5rem; }
 .rec-item { padding: .4rem; border-bottom: 1px solid var(--line); font-size: .9rem; cursor: pointer; }
 
+/* Таблиці */
+.data-table { width: 100%; border-collapse: collapse; font-size: .9rem; margin-top: .5rem; }
+.data-table th { text-align: left; padding: .5rem; background: var(--tile); color: var(--title); font-size: .8rem; border-bottom: 2px solid var(--field); }
+.data-table td { padding: .5rem; border-bottom: 1px solid var(--line); }
+.data-table tr[data-go] { cursor: pointer; }
+.data-table tr[data-go]:hover { background: var(--hover); }
+.data-table code { font-size: .75rem; color: var(--muted); }
+
+/* Шлях між гостями */
+.path-chain { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; padding: .75rem; background: var(--tile); border-radius: var(--r-sm); font-size: .9rem; }
+.path-node { padding: .3rem .6rem; background: var(--panel); border: 1px solid var(--field); border-radius: var(--r-sm); }
+.path-node.link { cursor: pointer; color: var(--tag-text); }
+.path-node code { font-size: .7rem; color: var(--muted); margin-left: 4px; }
+
+/* Секції гостей/шоу */
+#guests-panel h3, #shows-panel h3 { margin-top: 1.5rem; margin-bottom: .25rem; font-size: .95rem; color: var(--title); }
+
 @media (max-width: 600px) { .controls input[type=range] { min-width: 100px; } .modal { padding: .5rem; } }

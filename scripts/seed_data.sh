@@ -16,6 +16,7 @@ if [ ! -f data_generation/test_output.jsonl ]; then
         --episodes 10000 \
         --shows 50 \
         --people 200 \
+        --text-pool data_generation/text_pool_test.jsonl \
         --out data_generation/test_output.jsonl
 fi
 

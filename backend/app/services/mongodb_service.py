@@ -42,7 +42,6 @@ class MongoService(MongoServiceBase):
         await self._collection.create_index("show_id")
         await self._collection.create_index("topics")
         await self._collection.create_index("year")
-        await self._collection.create_index("language")
         await self._collection.create_index("duration_sec")
         await self._collection.create_index("published")
 
@@ -90,7 +89,6 @@ class MongoService(MongoServiceBase):
     async def list_episodes(
         self,
         topic: str | None = None,
-        language: str | None = None,
         year: int | None = None,
         min_duration: int | None = None,
         max_duration: int | None = None,
@@ -102,8 +100,6 @@ class MongoService(MongoServiceBase):
             q["topics"] = topic
         if year:
             q["year"] = year
-        if language:
-            q["language"] = language
         if min_duration or max_duration:
             q["duration_sec"] = {}
             if min_duration:
@@ -158,7 +154,7 @@ class MongoService(MongoServiceBase):
             show_title=first.get("show_title", ""),
             topics=first.get("topics", []),
             host_ids=first.get("host_ids", []),
-            host_names=[],
+            host_names=first.get("host_names", []),
             episode_count=len(episodes),
             recent_episodes=recent,
         )
@@ -199,3 +195,7 @@ class MongoService(MongoServiceBase):
 
     async def total_count(self) -> int:
         return await self._collection.count_documents({})
+
+    async def drop_all(self) -> None:
+        await self._collection.delete_many({})
+        log.info("MongoDB: all episodes deleted")

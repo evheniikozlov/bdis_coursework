@@ -55,7 +55,6 @@ async def mongo_service():
     await svc._collection.create_index("show_id")
     await svc._collection.create_index("topics")
     await svc._collection.create_index("year")
-    await svc._collection.create_index("language")
     await svc._collection.create_index("duration_sec")
     await svc._collection.create_index("published")
 
@@ -84,7 +83,6 @@ def sample_episode() -> dict:
         "published": "2024-01-15",
         "year": 2024,
         "duration_sec": 3600,
-        "language": "en",
     }
 
 
@@ -104,7 +102,6 @@ def sample_episodes() -> list[dict]:
             "published": f"2024-01-{10 + i:02d}",
             "year": 2024 if i < 4 else 2023,
             "duration_sec": 1800 + i * 600,
-            "language": "en" if i < 4 else "uk",
         }
         for i in range(5)
     ]
@@ -208,11 +205,6 @@ class TestListEpisodes:
         result = await mongo_service.list_episodes(year=2023)
         assert result.total == 1
         assert result.items[0].episode_id == "ep_bulk_004"
-
-    async def test_filter_by_language(self, mongo_service, sample_episodes):
-        await mongo_service.bulk_insert_episodes(sample_episodes)
-        result = await mongo_service.list_episodes(language="uk")
-        assert result.total == 1
 
     async def test_filter_by_duration(self, mongo_service, sample_episodes):
         await mongo_service.bulk_insert_episodes(sample_episodes)
