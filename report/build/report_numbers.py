@@ -222,7 +222,8 @@ def build(extra: dict | None = None) -> Numbers:
             f"oplog за {fmt(b['catch_up_s'], 1)}–{fmt(dh['catch_up_s'], 1)} с. (2) При втраті двох серверів "
             f"shard2RS лишається з одним членом — без більшості PRIMARY не обирається, і запис стоїть "
             f"{fmt(bc['write_pause_longest_s'], 1)} с, доки сервери не повернуться (свідомий вибір CP); читання "
-            f"при цьому працює без помилок. (3) Відмова Elasticsearch переводить пошук у деградований режим "
+            f"при цьому працює без помилок. Цей вимір зроблено до появи черги по шардах: тоді батч був однією "
+            f"вставкою і чекав недоступну шарду; тепер дві інші шарди пишуть далі (розділ 4.6). (3) Відмова Elasticsearch переводить пошук у деградований режим "
             f"(fallback на MongoDB), у outbox накопичується до {fmt(es['outbox_elastic_max'])} ідентифікаторів, які "
             f"після повернення ES дописуються за {fmt(es['catch_up_s'], 0)} с. **В усіх сценаріях кількість "
             f"документів у MongoDB зросла рівно на кількість записаних генератором, а Elasticsearch і Neo4j "
@@ -241,6 +242,8 @@ def build(extra: dict | None = None) -> Numbers:
     sq = _load("shard_queue.json")
     if sq:
         rb, rd = sq["rps_before"], sq["rps_during"]
+        N["sq_queue_max"] = fmt(sq["queue_max"])
+        N["sq_drain_s"] = fmt(sq["drain_s"], 1)
         N["shard_queue_text"] = (
             f"Вимірювання (`scripts/bench/shard_queue_test.py`, рисунок {{fig:shard-queue}}): запис "
             f"{sq['speed']} док/с, через 15 с `scripts/demo/shard.sh stop 3` заморожує (SIGSTOP) процеси "
