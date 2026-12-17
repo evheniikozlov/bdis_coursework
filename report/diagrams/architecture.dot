@@ -1,0 +1,34 @@
+digraph arch {
+  graph [rankdir=TB, fontname="Noto Sans", fontsize=12, nodesep=0.35, ranksep=0.55, bgcolor="white", pad=0.3];
+  node  [fontname="Noto Sans", fontsize=11, shape=box, style="rounded,filled", fillcolor="#f4f6f8", color="#5b6770"];
+  edge  [fontname="Noto Sans", fontsize=9, color="#5b6770"];
+
+  user [label="Користувач\n(браузер)", shape=ellipse, fillcolor="#ffffff"];
+  ui   [label="Веб-інтерфейс (HTML/CSS/JS)\nNginx :3000 — статика + проксі /api", fillcolor="#e8f0fe"];
+
+  subgraph cluster_backend {
+    label="Backend — FastAPI + asyncio (uvicorn :8000)"; fontname="Noto Sans"; style="rounded"; color="#3367d6";
+    ctrl  [label="Контролери (routers/)\nepisodes · search · graph · people · stats\ngenerator · shadow · cluster · analytics · logs · metrics · admin", fillcolor="#ffffff"];
+    app   [label="Шар застосунку (application/) — CQRS\nCommands: Create/Update/Delete/Ingest\nQueries: Search(+кеш) · Catalog · Graph", fillcolor="#ffffff"];
+    ports [label="Порти (services/base.py, ABC)\nMongoServiceBase · ElasticServiceBase\nNeo4jServiceBase · RedisServiceBase", fillcolor="#fff7e0"];
+    adapt [label="Адаптери (services/*_service.py)\nmotor · elasticsearch[async] · neo4j · redis.asyncio", fillcolor="#ffffff"];
+    bg    [label="Фонові задачі (loader/)\nГенератор (DataLoader) · Тіньовий читач\nOutbox-реконсилер · Resync", fillcolor="#ffffff"];
+    core  [label="core/: логування (файл + буфер + SSE),\nметрики (RPS, p50/p95/p99)", fillcolor="#ffffff"];
+    ctrl -> app -> ports -> adapt;
+    bg -> app;
+  }
+
+  corpus [label="Корпус JSONL\n(50 000 епізодів, ∞-режим)", shape=note, fillcolor="#ffffff"];
+  redis  [label="Redis\nкеш пошуку (епохи, TTL)\nлічильники · outbox · стан", shape=cylinder, fillcolor="#fde2e1"];
+  mongo  [label="MongoDB (основне сховище)\n2× mongos → 3 шарди × 3 репліки\nшард-ключ show_id (hashed)", shape=cylinder, fillcolor="#e3f4e1"];
+  es     [label="Elasticsearch\nповнотекстовий пошук\nтранскрипти, описи", shape=cylinder, fillcolor="#fff3d6"];
+  neo    [label="Neo4j\nграф: Person–Episode–Show\nрекомендації", shape=cylinder, fillcolor="#e1ecfb"];
+
+  user -> ui [label="HTTP"];
+  ui -> ctrl [label="REST + SSE (/api)"];
+  corpus -> bg [label="читання зі\nзаданою швидкістю"];
+  adapt -> redis [label="1) кеш"];
+  adapt -> mongo [label="джерело правди"];
+  adapt -> es;
+  adapt -> neo;
+}

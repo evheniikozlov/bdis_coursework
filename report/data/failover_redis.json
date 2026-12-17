@@ -1,0 +1,219 @@
+{
+  "env": {
+    "base": "http://localhost:8000/api",
+    "started_at": "2026-12-17 06:48:58",
+    "platform": "Linux x86_64",
+    "cpu_count": 12,
+    "argv": [
+      "--base",
+      "http://localhost:8000/api",
+      "--component",
+      "redis"
+    ]
+  },
+  "scenario": "redis",
+  "containers": [
+    "bdis_redis"
+  ],
+  "hard": false,
+  "write_speed": 500,
+  "shadow_rps": 20,
+  "verdict": "PASS",
+  "verdict_note": "дані не втрачено, лічильники всіх БД збігаються",
+  "counts_before": {
+    "mongo": 1747875,
+    "elastic": 1747875,
+    "neo4j": 1747875,
+    "source": {
+      "mongo": "motor count_documents",
+      "elastic": "ES _count",
+      "neo4j": "/stats.neo4j_nodes"
+    }
+  },
+  "counts_after": {
+    "mongo": 1770875,
+    "elastic": 1770875,
+    "neo4j": 1770875,
+    "source": {
+      "mongo": "motor count_documents",
+      "elastic": "ES _count",
+      "neo4j": "/stats.neo4j_nodes"
+    }
+  },
+  "loaded_base": 253875,
+  "loaded_end": 276875,
+  "loaded_delta": 23000,
+  "mongo_delta": 23000,
+  "lost": 0,
+  "checks": {
+    "mongo_delta_eq_loaded": true,
+    "elastic_eq_mongo": true,
+    "neo4j_eq_mongo": true,
+    "elastic_delta_eq_mongo_delta": true,
+    "neo4j_delta_eq_mongo_delta": true,
+    "writes_happened": true,
+    "no_5xx_search_catalog": true
+  },
+  "baseline_primaries": {},
+  "write_pause_total_s": 1.4,
+  "write_pause_longest_s": 0.9,
+  "write_pause_longest_from_t": 45.13,
+  "write_counter_field": "total_loaded",
+  "write_rps_by_phase": {
+    "baseline": 241.7,
+    "outage": 325.8,
+    "recovery": 206.2,
+    "post": 340.0,
+    "drain": 475.0
+  },
+  "reads": {
+    "baseline": {
+      "n": 75,
+      "errors": 0,
+      "5xx": 0,
+      "net_errors": 0,
+      "p50_ms": 73.98,
+      "p95_ms": 1050.17,
+      "by_kind_5xx": {
+        "search": 0,
+        "list": 0,
+        "episode": 0
+      },
+      "degraded": 1,
+      "sources": {
+        "elastic": 23,
+        "mongo-fallback": 1,
+        "redis": 1
+      }
+    },
+    "outage": {
+      "n": 150,
+      "errors": 0,
+      "5xx": 0,
+      "net_errors": 0,
+      "p50_ms": 56.98,
+      "p95_ms": 670.37,
+      "by_kind_5xx": {
+        "search": 0,
+        "list": 0,
+        "episode": 0
+      },
+      "degraded": 49,
+      "sources": {
+        "elastic": 50
+      }
+    },
+    "recovery": {
+      "n": 18,
+      "errors": 0,
+      "5xx": 0,
+      "net_errors": 0,
+      "p50_ms": 44.05,
+      "p95_ms": 377.09,
+      "by_kind_5xx": {
+        "search": 0,
+        "list": 0,
+        "episode": 0
+      },
+      "degraded": 5,
+      "sources": {
+        "elastic": 6
+      }
+    },
+    "post": {
+      "n": 100,
+      "errors": 0,
+      "5xx": 0,
+      "net_errors": 0,
+      "p50_ms": 52.92,
+      "p95_ms": 936.27,
+      "by_kind_5xx": {
+        "search": 0,
+        "list": 0,
+        "episode": 0
+      },
+      "degraded": 0,
+      "sources": {
+        "elastic": 33,
+        "redis": 1
+      }
+    },
+    "drain": {
+      "n": 12,
+      "errors": 0,
+      "5xx": 0,
+      "net_errors": 0,
+      "p50_ms": 6.92,
+      "p95_ms": 78.63,
+      "by_kind_5xx": {
+        "search": 0,
+        "list": 0,
+        "episode": 0
+      },
+      "degraded": 0,
+      "sources": {
+        "elastic": 4
+      }
+    }
+  },
+  "read_errors_during_outage": 0,
+  "read_requests_during_outage": 168,
+  "t_fault": 15.01,
+  "t_restore": 45.01,
+  "t_healthy": 48.71,
+  "outage_s": 30.0,
+  "catch_up_s": 3.7,
+  "outbox_elastic_max": 0,
+  "outbox_elastic_final": 0,
+  "outbox_neo4j_max": 0,
+  "outbox_neo4j_final": 0,
+  "events": [
+    {
+      "t_sec": 0.0,
+      "event": "старт запису/читання",
+      "loaded_base": 253875
+    },
+    {
+      "t_sec": 15.01,
+      "event": "FAULT",
+      "action": "stop",
+      "containers": [
+        "bdis_redis"
+      ]
+    },
+    {
+      "t_sec": 18.17,
+      "event": "docker stop",
+      "container": "bdis_redis",
+      "rc": 0,
+      "out": "bdis_redis"
+    },
+    {
+      "t_sec": 45.01,
+      "event": "RESTORE",
+      "containers": [
+        "bdis_redis"
+      ]
+    },
+    {
+      "t_sec": 45.43,
+      "event": "docker start",
+      "container": "bdis_redis",
+      "rc": 0,
+      "out": "bdis_redis"
+    },
+    {
+      "t_sec": 48.71,
+      "event": "HEALTHY",
+      "catch_up_s": 3.7
+    },
+    {
+      "t_sec": 68.72,
+      "event": "стоп генератора"
+    },
+    {
+      "t_sec": 69.18,
+      "event": "outbox дреновано"
+    }
+  ]
+}

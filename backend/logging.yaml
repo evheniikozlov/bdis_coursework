@@ -1,0 +1,74 @@
+# Конфігурація логування бекенду (logging.config.dictConfig).
+# Шлях задається settings.log_config (env LOG_CONFIG), за замовчуванням backend/logging.yaml.
+# Рівень root можна перевизначити env LOG_LEVEL; під час роботи — PUT /api/logs/level.
+#
+# Рівні:
+#   ERROR   — збої операцій (запис не вдався після всіх повторів, 500)
+#   WARNING — БД недоступна, повтори, деградований режим, ріст outbox
+#   INFO    — старт/стоп генератора, зміна швидкості, кожні N записів, пошукові запити
+#   DEBUG   — час кожного виклику БД ("elastic.search 23.4ms", "redis.get 0.4ms hit")
+version: 1
+disable_existing_loggers: false
+
+formatters:
+  standard:
+    format: "%(asctime)s.%(msecs)03d %(levelname)-7s [%(name)s] %(message)s"
+    datefmt: "%Y-%m-%d %H:%M:%S"
+
+handlers:
+  console:
+    class: logging.StreamHandler
+    formatter: standard
+    stream: ext://sys.stdout
+  file:
+    class: app.core.resilient_file.ResilientFileHandler
+    formatter: standard
+    # Відносний шлях — відносно settings.log_dir (env LOG_DIR)
+    filename: backend.log
+    maxBytes: 10485760   # 10 МБ
+    backupCount: 5
+    encoding: utf-8
+  memory:
+    # Кільцевий буфер для GET /api/logs та SSE /api/logs/stream
+    class: app.core.log_buffer.RingBufferHandler
+    capacity: 5000
+
+loggers:
+  # Логери застосунку (app.*) успадковують рівень root — так зміна рівня root
+  # у рантаймі одразу діє на весь бекенд. Окремий логер можна змінити через API.
+  app: {}
+  uvicorn:
+    handlers: [console, file, memory]
+    propagate: false
+  uvicorn.error:
+    level: INFO
+    propagate: true
+  # Access-логи кожного запиту (UI опитує метрики щосекунди) — лише WARNING+
+  uvicorn.access:
+    level: WARNING
+    propagate: true
+  # Сторонні бібліотеки: не засмічувати DEBUG-режим
+  elastic_transport:
+    level: WARNING
+  elasticsearch:
+    level: WARNING
+  neo4j:
+    level: WARNING
+  pymongo:
+    level: WARNING
+  motor:
+    level: WARNING
+  urllib3:
+    level: WARNING
+  httpx:
+    level: WARNING
+  httpcore:
+    level: WARNING
+  asyncio:
+    level: WARNING
+  watchfiles:
+    level: WARNING
+
+root:
+  level: INFO
+  handlers: [console, file, memory]

@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any
+from typing import Any, AsyncIterator
 
 from app.models.common import PaginatedResponse
 from app.models.episode import Episode, EpisodeCard, EpisodeCreate, EpisodeListItem
@@ -84,6 +84,24 @@ class MongoServiceBase(ABC):
     @abstractmethod
     async def drop_all(self) -> None: ...
 
+    # --- Розширення: CQRS, відмовостійкість, resync ---
+
+    @abstractmethod
+    async def get_many(self, episode_ids: list[str]) -> list[dict[str, Any]]:
+        """Повні документи за списком episode_id (для replay outbox / resync)."""
+
+    @abstractmethod
+    def iter_all(self, batch_size: int = 500) -> AsyncIterator[list[dict[str, Any]]]:
+        """Асинхронний ітератор батчів усіх документів (resync ES/Neo4j, міграція)."""
+
+    @abstractmethod
+    async def fallback_search(self, request: SearchRequest) -> SearchResponse:
+        """Деградований пошук, коли Elasticsearch недоступний (regex по title/description)."""
+
+    @abstractmethod
+    async def ping(self) -> float:
+        """Пінг mongos. Повертає затримку в мс, кидає виняток якщо недоступно."""
+
 
 # ---------------------------------------------------------------------------
 # Elasticsearch — Назар (elasticsearch_service.py)
@@ -119,6 +137,21 @@ class ElasticServiceBase(ABC):
     @abstractmethod
     async def drop_all(self) -> None: ...
 
+    @abstractmethod
+    async def delete_episode(self, episode_id: str) -> bool: ...
+
+    @abstractmethod
+    async def refresh(self) -> None:
+        """Зробити щойно проіндексовані документи видимими для пошуку."""
+
+    @abstractmethod
+    async def ping(self) -> float:
+        """Затримка в мс; виняток якщо недоступно."""
+
+    async def cluster_status(self) -> str:
+        """Статус кластера ES (green/yellow/red) для /api/health/deep. Необов'язково."""
+        return ""
+
 
 # ---------------------------------------------------------------------------
 # Neo4j — Міша (neo4j_service.py)
@@ -141,7 +174,9 @@ class Neo4jServiceBase(ABC):
     async def bulk_upsert_graph(self, episodes: list[dict[str, Any]]) -> int: ...
 
     @abstractmethod
-    async def get_person_detail(self, person_id: str) -> PersonDetail | None: ...
+    async def get_person_detail(
+        self, person_id: str, offset: int = 0, limit: int = 100
+    ) -> PersonDetail | None: ...
 
     @abstractmethod
     async def get_guest_appearances(
@@ -194,6 +229,13 @@ class Neo4jServiceBase(ABC):
     @abstractmethod
     async def drop_all(self) -> None: ...
 
+    @abstractmethod
+    async def delete_episode(self, episode_id: str) -> bool: ...
+
+    @abstractmethod
+    async def ping(self) -> float:
+        """Затримка в мс; виняток якщо недоступно."""
+
 
 # ---------------------------------------------------------------------------
 # Redis — Женя (redis_service.py)
@@ -245,3 +287,59 @@ class RedisServiceBase(ABC):
 
     @abstractmethod
     def normalize_query(self, query: str) -> str: ...
+
+    # --- Розширення: епоха кешу, історія запитів, outbox, довільний стан ---
+
+    @abstractmethod
+    async def ping(self) -> float:
+        """Затримка в мс; виняток якщо недоступно."""
+
+    @abstractmethod
+    async def get_epoch(self) -> int:
+        """Поточна епоха кешу (входить у ключ кешу)."""
+
+    @abstractmethod
+    async def bump_epoch(self) -> int:
+        """Інкремент епохи => усі старі ключі кешу стають недосяжними (і вмирають по TTL)."""
+
+    @abstractmethod
+    async def cache_keys_count(self) -> int: ...
+
+    @abstractmethod
+    async def push_recent_query(self, item: dict[str, Any], limit: int = 50) -> None:
+        """LPUSH + LTRIM у список останніх пошукових запитів."""
+
+    @abstractmethod
+    async def get_recent_queries(
+        self, limit: int = 50, origin: str = "user"
+    ) -> list[dict[str, Any]]:
+        """Останні запити: origin "user" | "shadow" | "all" (новіші — першими)."""
+
+    @abstractmethod
+    async def outbox_push(self, db: str, episode_ids: list[str]) -> int:
+        """Додати id у чергу відкладених записів для db ("elastic"|"neo4j"). Повертає новий розмір."""
+
+    @abstractmethod
+    async def outbox_pop(self, db: str, count: int) -> list[str]:
+        """Забрати до count id з голови черги (FIFO)."""
+
+    @abstractmethod
+    async def outbox_size(self, db: str) -> int: ...
+
+    @abstractmethod
+    async def get_json(self, key: str) -> Any | None:
+        """Довільний стан (offset завантажувача, налаштування тіньового читача, прапорці)."""
+
+    @abstractmethod
+    async def set_json(self, key: str, value: Any, ttl: int | None = None) -> None: ...
+
+    # --- Необов'язкові розширення (з реалізацією за замовчуванням) ---
+
+    async def incr_stats(self, amounts: dict[str, int]) -> None:
+        """Кілька інкрементів за один round-trip (реалізація може використати pipeline)."""
+        for key, amount in amounts.items():
+            await self.incr_stat(key, amount)
+
+    async def delete_keys(self, *keys: str) -> int:
+        """Видалити довільні ключі стану (reset генератора)."""
+        return 0

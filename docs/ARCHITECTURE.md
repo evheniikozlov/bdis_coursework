@@ -29,76 +29,104 @@
 
 ```
 bdis_coursework/
-│
-├── backend/                        # Python бекенд (FastAPI)
-│   ├── Dockerfile                  # Образ: python:3.12-slim
-│   ├── pytest.ini                  # asyncio_mode=auto, pythonpath=.
+├── backend/                          # FastAPI (Python 3.12, asyncio)
+│   ├── Dockerfile · logging.yaml · pytest.ini
 │   ├── app/
-│   │   ├── main.py                 # FastAPI app, CORS, lifespan, health check
-│   │   ├── config.py               # Pydantic Settings — читає .env
-│   │   ├── dependencies.py         # DI: синглтони сервісів, USE_STUBS switch
-│   │   ├── models/                 # Pydantic моделі (контракти API)
-│   │   │   ├── episode.py          # EpisodeCreate, Episode, EpisodeListItem, EpisodeCard
-│   │   │   ├── person.py           # Person, PersonDetail
-│   │   │   ├── show.py             # Show, ShowDetail
-│   │   │   ├── search.py           # SearchRequest, SearchHit, SearchResponse, Suggestion
-│   │   │   ├── stats.py            # CacheStats, GeneratorStatus, SystemStats
-│   │   │   └── common.py           # PaginatedResponse[T] (generic)
-│   │   ├── services/               # Бізнес-логіка (взаємодія з БД)
-│   │   │   ├── base.py             # ABC інтерфейси (4 класи, ~210 рядків)
-│   │   │   ├── stubs.py            # In-memory реалізації (працює без Docker)
-│   │   │   ├── mongodb_service.py  # [Женя] — motor async driver
-│   │   │   ├── redis_service.py    # [Женя] — redis.asyncio
-│   │   │   ├── elasticsearch_service.py  # [Назар] — elasticsearch[async]
-│   │   │   └── neo4j_service.py    # [Міша] — neo4j async driver
-│   │   ├── routers/                # API endpoints (тонкі, делегують в сервіси)
-│   │   │   ├── episodes.py         # CRUD, фільтрація, агрегації → MongoDB
-│   │   │   ├── search.py           # Пошук → Redis (cache) → Elasticsearch
-│   │   │   ├── graph.py            # Рекомендації → Neo4j
-│   │   │   ├── people.py           # Профілі людей → Neo4j
-│   │   │   ├── stats.py            # Статистика → всі БД
-│   │   │   └── generator.py        # Керування генератором → Redis + loader
-│   │   └── loader/                 # Завантаження даних з JSONL
-│   │       ├── data_loader.py      # Читає JSONL, batch fan-out у 3 БД
-│   │       └── speed_controller.py # Rate limiter (швидкість з Redis)
-│   └── tests/
-│       ├── conftest.py             # USE_STUBS=true, AsyncClient, sample_episode
-│       ├── test_api.py             # 9 інтеграційних тестів (на стабах)
-│       ├── test_mongodb.py         # [Женя] — тести з реальною MongoDB
-│       ├── test_redis.py           # [Женя] — тести з реальним Redis
-│       ├── test_elasticsearch.py   # [Назар] — тести з реальним ES
-│       └── test_neo4j.py           # [Міша] — тести з реальним Neo4j
-│
-├── frontend/                       # [Богдан] — Vanilla JS
-│   ├── index.html                  # Головна сторінка (генератор, статистика, пошук, епізоди)
-│   ├── css/style.css               # Grid layout, responsive
-│   ├── js/
-│   │   ├── api.js                  # Обгортка fetch() для всіх API endpoints
-│   │   └── app.js                  # Event listeners, polling, рендер
-│   └── nginx.conf                  # Проксі /api/ → backend:8000
-│
-├── data_generation/                # Генератор тестового корпусу
-│   ├── generate_corpus.py          # Генерує JSONL (епізоди, шоу, люди)
-│   ├── enrich.py                   # Змінна схема (transcript, chapters, sponsors...)
-│   ├── config.py                   # Теми, шаблони, пул імен
-│   ├── transcript.py               # Генерація транскрипцій
-│   ├── text_pool.py                # Пул тексту з Wikipedia
-│   ├── build_text_pool.py          # Побудова пулу з Wikipedia XML dump
-│   └── fetch_test_articles.py      # Легкий Wikipedia API fetcher
-│
+│   │   ├── main.py                   # застосунок, middleware метрик, обробка помилок (503), lifespan
+│   │   ├── config.py                 # Pydantic Settings (.env)
+│   │   ├── dependencies.py           # композиційний корінь: сервіси, фонові задачі, graceful shutdown
+│   │   ├── application/              # шар застосунку (CQRS)
+│   │   │   ├── commands.py           # запис: MongoDB → ES ‖ Neo4j (outbox), інвалідація кешу
+│   │   │   ├── queries.py            # читання: кеш Redis, fallback-и, SWR-кеш агрегатів, health
+│   │   │   ├── cache.py · ports.py   # ключі кешу, порти (інтерфейси)
+│   │   ├── core/
+│   │   │   ├── errors.py             # класифікація збоїв БД, CircuitBreaker
+│   │   │   ├── shard_map.py          # хеш show_id як у MongoDB + чанки → шарда
+│   │   │   ├── metrics.py            # 1-секундні кошики: RPS, перцентилі, запис по БД і шардах
+│   │   │   ├── resilient_file.py     # файл логів, що переживає видалення/відмову диска
+│   │   │   ├── log_buffer.py · logging_config.py · odm.py · text.py
+│   │   ├── loader/                   # запис даних
+│   │   │   ├── data_loader.py        # генератор: JSONL → MongoDB → ES ‖ Neo4j, offset, ретраї
+│   │   │   ├── speed_controller.py   # швидкість (token bucket) + backpressure (AIMD)
+│   │   │   ├── shard_writer.py       # черга запису по шардах, моніторинг шард, дії адміністратора
+│   │   │   ├── outbox.py · reconciler.py   # відкладений запис у ES/Neo4j і дозапис
+│   │   │   └── shadow_reader.py      # фонове навантаження читання
+│   │   ├── migrations/               # міграції індексів MongoDB (m0001…m0004)
+│   │   ├── models/                   # Pydantic-контракти API
+│   │   ├── routers/                  # тонкі HTTP-ендпоінти (docs/API.md)
+│   │   └── services/                 # адаптери БД: mongodb, elasticsearch, neo4j, redis, cluster, stubs
+│   └── tests/                        # 225 тестів на заглушках + інтеграційні на живому кластері
+├── frontend/                         # vanilla JS SPA (nginx, проксі /api → backend)
+│   ├── index.html · css/style.css · nginx.conf
+│   └── js/  api.js · app.js · charts.js · util.js · tabs/{overview,cluster,search,catalog,graph,analytics,logs}.js
+├── data_generation/                  # генератор синтетичного корпусу (GENERATE_CORPUS.md)
+├── docker/mongo/                     # entrypoint-и серверів і mongos, ініціалізація кластера, healthcheck
 ├── scripts/
-│   ├── init_mongo_sharding.sh      # Ініціалізація replica sets + шардінг
-│   └── seed_data.sh                # Генерація корпусу + старт loader
-│
-├── docs/
-│   ├── ARCHITECTURE.md             # Цей файл
-│   └── tasks/                      # Таски для кожного учасника (не в git)
-│
-├── docker-compose.yml              # 10 контейнерів (MongoDB×5 + ES + Neo4j + Redis + backend + frontend)
-├── .env.example                    # Шаблон змінних оточення
-├── requirements.txt                # Python залежності
-└── Makefile                        # up, down, logs, dev, test, seed, init-shards
+│   ├── demo/                         # shard.sh, kill_server.sh, restore_server.sh, status.sh, failover_check.sh
+│   ├── bench/                        # навантажувальні тести та графіки
+│   ├── migrate.py · init_mongo_sharding.sh
+├── docs/                             # ARCHITECTURE, API, MIGRATIONS
+├── report/                           # пояснювальна записка: build/ (python-docx), data/, figures/, docx/pdf
+├── docker-compose.yml                # 12 контейнерів: 4 сервери MongoDB, 2 mongos, ES, Neo4j, Redis, backend, frontend, init
+├── Makefile · requirements.txt · .env.example
+└── PROJECT_INFO.md                   # опис системи, рішення та виміри
 ```
+
+---
+
+## Відмовостійкість запису
+
+### Черга запису по шардах (`loader/shard_writer.py`)
+
+mongos приймає батч цілком: якщо одна шарда недоступна, `insert_many` чекає на неї, а повтор батчу
+зупиняв би й дві живі шарди. Тому бекенд маршрутизує сам:
+
+1. **Карта шард.** `core/shard_map.py` рахує той самий хеш, що й MongoDB для ключа `{show_id: hashed}`
+   (md5 від BSON-елемента, перші 8 байт; звірено з `$toHashedIndexKey`), і знаходить чанк у
+   `config.chunks` (оновлення кожні 30 с; копія в Redis на випадок старту без MongoDB).
+2. **Стан шард.** На кожен replica set — окремий клієнт драйвера з heartbeat 1 с: є PRIMARY → `up`,
+   лише SECONDARY → `readonly`, ніхто не відповідає → `down` (реакція 1–2 с, без запитів у event loop).
+3. **Запис.** Батч генератора розкладається по шардах; групи живих шард пишуться паралельно з
+   таймаутом операції 5 с (CSOT, `timeoutMS`), група недоступної шарди — одразу в її чергу.
+   Circuit breaker на кожну шарду не дає повторно чекати таймаутів.
+4. **Черга.** Redis list `mongoq:{shard}` (переживає рестарт бекенду); якщо Redis теж недоступний —
+   обмежена черга в пам'яті, яка при graceful shutdown вивантажується на диск (`spool/`).
+5. **Дозапис.** Коли шарда знову `up`, фонова задача дозаписує чергу порціями по 500 (FIFO: поки черга
+   не порожня, нові документи шарди теж ідуть у хвіст) і тільки після цього індексує їх у ES/Neo4j.
+6. **Переповнення.** Черга ≥ ліміту (20 000, змінюється в UI) → ERROR «сповіщення адміністратору», банер
+   у UI, генератор на паузі (backpressure). Дії: **очистити чергу** (свідома втрата), **вивантажити на
+   диск** (spool-файл, далі пишемо туди), **перерозподілити між іншими шардами** (бази
+   `podcasts_spill_<shard>` з PRIMARY-шардою = жива шарда; документи одразу доступні для пошуку, після
+   повернення шарди переносяться на неї).
+7. **Читання без шарди.** Каталог, агрегації й fallback-пошук додають фільтр `show_id ∈ шоу живих шард`:
+   mongos шле запит лише на живі шарди, відповідь миттєва з позначкою `partial` (без фільтра запит чекав
+   би мертву шарду до таймауту). Повнотекстовий пошук (ES) бачить усі документи.
+
+Виміряно (300 док/с, `scripts/demo/shard.sh stop 3`): shard1 ≈ 105 і shard2 ≈ 90 док/с до, під час і після
+відключення; черга shard3 росла на ~105 док/с; після повернення 4 тис. документів дозаписано за ~10 с;
+Mongo = ES = Neo4j після кожного сценарію.
+
+### Backpressure (`loader/speed_controller.py`)
+
+Генератор отримує відгук від запису: медіану часу циклу батчу (MongoDB + очікування ES/Neo4j попереднього
+батчу) за останні 8 батчів. Більше за SLO (600 мс, змінюється в UI) — дозволена швидкість × 0,7 (не частіше
+разу на секунду), менше — +5 % цільової за секунду (AIMD, як у TCP). Розмір батчу йде за дозволеною
+швидкістю. Друге джерело тиску — переповнена черга шарди (пауза до рішення адміністратора).
+
+### Ретраї, circuit breaker, graceful shutdown
+
+- **Ретраї** лише ідемпотентних операцій (унікальний індекс `{show_id, episode_id}`, `_id` в ES, `MERGE` у
+  Neo4j); експоненційна затримка 0,25 → 5 с з jitter (`delay/2 + U(0, delay/2)`), щоб клієнти не били в
+  кластер синхронно; загальний бюджет 60 с; драйвер додатково робить `retryWrites` (1 повтор).
+- **Circuit breaker** (`core/errors.py`): після збою компонент вважається недоступним 1–10 с (експоненційно),
+  потім один пробний виклик (half-open). Є на Redis, пошук ES, запис у ES/Neo4j, кожну шарду MongoDB.
+- **Graceful shutdown**: `docker stop` → SIGTERM → uvicorn не приймає нові запити й за ≤ 5 с закриває
+  з'єднання (`--timeout-graceful-shutdown 5`, інакше SSE логів тримав би процес до SIGKILL) → lifespan:
+  тіньовий читач, генератор (дописує батч, зберігає offset), черги шард (пам'ять → диск), reconciler,
+  закриття клієнтів БД. Виміряно: 5,8 с.
+- **Файли**: лог-файл перевідкривається після видалення; відмова диска → записи у файл пропускаються,
+  stdout і буфер UI працюють, повтор кожні 5 с, стан у `/api/health/deep` (fault injection:
+  `POST /api/admin/fault/logfile`). Відмова spool-файлу → черга лишається в Redis/пам'яті.
 
 ---
 
@@ -333,12 +361,16 @@ History:  historical_period{era, start_year, end_year}
 
 | Ключ | Тип | TTL | Опис |
 |------|-----|-----|------|
-| `cache:<normalized_query>` | string (JSON) | 300 сек | Кешований результат пошуку |
-| `stat:total_queries` | integer | — | Лічильник запитів |
-| `stat:cache_hits` | integer | — | Cache hits |
-| `stat:cache_misses` | integer | — | Cache misses |
-| `stat:total_records` | integer | — | Загальна кількість записів |
-| `config:generator_speed` | integer | — | Швидкість генератора (записів/сек) |
+| `search:v{epoch}:{norm}\|topic\|year\|min\|max\|page\|size` | string (JSON) | 60 с | Результат пошуку; `norm` — нормалізований запит |
+| `cache:epoch` | integer | — | «Покоління» кешу; `INCR` інвалідує весь пошуковий кеш (генератор — не частіше ніж раз на 5 с, CRUD — одразу) |
+| `graph:top_guests:{limit}`, `graph:shows:{topic}:{limit}` | string (JSON `{t, v}`) | свіже 30 с, живе 5 хв | Агрегати Neo4j: stale-while-revalidate + single-flight |
+| `agg:count_by_topic`, `agg:avg_duration`, `analytics:mapreduce:{metric}`, `analytics:explain:{kind}:{show}:{year}` | string (JSON `{t, v}`) | свіже 30 с, живе 5 хв | Агрегати MongoDB (вкладка «Аналітика»), той самий механізм |
+| `recent:queries` | list | — | Останні запити для UI (статус, джерело, час) |
+| `stat:total_queries`, `stat:cache_hits`, `stat:cache_misses`, `stat:total_records` | integer | — | Лічильники |
+| `loader:offset`, `loader:cycle`, `loader:byte_offset` | string | — | Позиція генератора (продовження після рестарту) |
+| `outbox:elastic`, `outbox:neo4j` | list | — | Відкладені записи у вторинні БД (ліміт 200 000) |
+| `outbox:needs_resync` | string (JSON) | — | Outbox переповнено → потрібна повна перебудова |
+| `shadow:config` | string (JSON) | — | Налаштування тіньового читача |
 
 ---
 
@@ -357,10 +389,10 @@ History:  historical_period{era, start_year, end_year}
 | GET | `/api/aggregations/duration` | episodes | Mongo | Середня тривалість по темах |
 | POST | `/api/search` | search | Redis→ES | Пошук (cache → Elasticsearch) |
 | GET | `/api/search/suggest` | search | ES | Автодоповнення |
-| GET | `/api/people/{id}` | people | Neo4j | Профіль гостя/ведучого |
+| GET | `/api/people/{id}?offset&limit` | people | Neo4j | Профіль гостя/ведучого: `total_appearances`, `appearances_by_show`, сторінка появ (limit ≤ 500, за замовч. 100) |
 | GET | `/api/recommendations/by-topic/{show_id}` | graph | Neo4j | Схожі подкасти |
 | GET | `/api/recommendations/by-guest/{episode_id}` | graph | Neo4j | Епізоди з тим самим гостем |
-| GET | `/api/graph/collaborations/{person_id}` | graph | Neo4j | Граф співпраць |
+| GET | `/api/graph/collaborations/{person_id}` | graph | Neo4j | Граф співпраць (fan-out 100 зв'язків на вузол — супервузли) |
 | GET | `/api/stats` | stats | All | Статистика системи |
 | GET | `/api/stats/cache` | stats | Redis | Статистика кешу |
 | POST | `/api/generator/speed` | generator | Redis | Встановити швидкість |
@@ -430,7 +462,7 @@ Collection: episodes
 data_generation/generate_corpus.py    ← Генерує JSONL файл (епізоди, шоу, люди)
         │
         ▼
-data_generation/test_output.jsonl     ← Корпус тестових даних
+data_generation/corpus.jsonl          ← Корпус (50 000 епізодів, англ.)
         │
         ▼
 backend/app/loader/data_loader.py     ← Читає JSONL, батчами відправляє в 3 БД
@@ -442,13 +474,14 @@ backend/app/loader/data_loader.py     ← Читає JSONL, батчами ві�
 
 ### Rate limiting
 
-Генератор контролює швидкість через Redis:
-1. UI змінює швидкість через API (`POST /api/generator/speed`)
-2. API записує в Redis (`config:generator_speed`)
-3. Loader читає з Redis перед кожним batch
-4. Обчислює затримку: `delay = batch_size / speed`
+Швидкість задається слайдером (`PUT /api/generator/speed`, 10…5000 док/с) і змінюється на льоту.
+Генератор робить 4 батчі на секунду: `batch = clamp(speed / 4, 1, 500)`; якщо батч записано швидше за
+250 мс — чекає залишок. Запис: MongoDB (`w:majority`) → потім паралельно Elasticsearch і Neo4j
+(конвеєр: наступний батч читається, поки попередній пишеться у вторинні БД).
 
-Batch size = 100 записів. Якщо speed = 500 rec/sec → delay = 0.2 sec між батчами.
+Стійкість: MongoDB недоступна → повтор батчу з backoff (після 60 с — зупинка з ERROR, offset
+збережено); ES/Neo4j недоступні → id в outbox, reconciler дописує після відновлення. Offset —
+у Redis, тому рестарт не дублює і не пропускає записи. Деталі та виміри — у розділах 4–5 звіту (`report/`).
 
 ### Збагачення даних
 
@@ -519,7 +552,7 @@ LOG_LEVEL=INFO
 CORS_ORIGINS=http://localhost:3000
 
 # Generator
-CORPUS_PATH=data_generation/test_output.jsonl
+CORPUS_PATH=data_generation/corpus.jsonl
 DEFAULT_GENERATOR_SPEED=100
 ```
 
@@ -548,7 +581,6 @@ class Settings(BaseSettings):
 | `make down` | `docker compose down` — зупинити |
 | `make logs` | `docker compose logs -f` — логи в реальному часі |
 | `make init-shards` | Ініціалізація MongoDB шардінгу (один раз) |
-| `make seed` | Генерація корпусу + завантаження даних |
 | `make dev` | Запуск бекенду зі стабами (без Docker) |
 | `make test` | Запуск всіх тестів |
 | `make install` | `pip install -r requirements.txt` |
@@ -584,37 +616,3 @@ Bottleneck — генератор даних (I/O bound, читання JSONL + 
 | Validation | Pydantic | 2.9 |
 | Testing | pytest + pytest-asyncio | 8.3 / 0.24 |
 | HTTP client | httpx | 0.27 |
-
----
-
-## Розподіл роботи в команді
-
-### Файли та відповідальність
-
-| Файл | Хто змінює | Гілка |
-|------|-----------|-------|
-| `services/mongodb_service.py` | Женя | `feature/mongodb` |
-| `services/redis_service.py` | Женя | `feature/redis` |
-| `services/elasticsearch_service.py` | Назар | `feature/elasticsearch` |
-| `services/neo4j_service.py` | Міша | `feature/neo4j` |
-| `frontend/*` | Богдан | `feature/frontend` |
-| `tests/test_mongodb.py`, `tests/test_redis.py` | Женя | відповідні гілки |
-| `tests/test_elasticsearch.py` | Назар | `feature/elasticsearch` |
-| `tests/test_neo4j.py` | Міша | `feature/neo4j` |
-
-### Заморожені файли (тільки через `main`)
-
-- `models/` — Pydantic моделі
-- `services/base.py` — ABC інтерфейси
-- `services/stubs.py` — стаби
-- `routers/` — API endpoints
-- `dependencies.py`, `main.py`, `config.py`
-- `docker-compose.yml`
-
-### Стратегія мерджу
-
-1. Каркас закомічений на `main`
-2. Кожен працює на своїй гілці `feature/<name>`
-3. Кожен змінює **тільки свій сервіс-файл + тест-файл**
-4. Merge в `main` — конфлікти мінімальні (різні файли)
-5. Якщо потрібна зміна в заморожених файлах — через тімліда на `main`

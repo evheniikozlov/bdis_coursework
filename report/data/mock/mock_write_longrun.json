@@ -1,0 +1,34 @@
+{
+  "env": {
+    "base": "http://localhost:8200/api",
+    "started_at": "2026-12-17 02:10:21",
+    "platform": "Linux x86_64",
+    "cpu_count": 12,
+    "argv": [
+      "--base",
+      "http://localhost:8200/api",
+      "--duration-test",
+      "600",
+      "--speed",
+      "2000",
+      "--quick",
+      "--out-dir",
+      "report/data/mock",
+      "--prefix",
+      "mock_"
+    ]
+  },
+  "speed": 2000,
+  "duration_s": 40,
+  "pause_s": 10,
+  "after_s": 20,
+  "window_s": 10.0,
+  "run1_first_window_rps": 1979.5,
+  "run1_last_window_rps": 1983.4,
+  "run1_change_pct": 0.2,
+  "degradation_starts_at_s": null,
+  "run2_first_window_rps": 1961.3,
+  "run2_vs_run1_first_pct": -0.9,
+  "run2_vs_run1_last_pct": -1.1,
+  "outbox_max": 2937
+}

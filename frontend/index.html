@@ -3,148 +3,386 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>BDIS Podcasts — Моніторинг</title>
+    <title>BDIS Podcasts — Подкасти та Гості</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%232563eb'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="css/style.css">
+    <script src="js/theme.js"></script>
 </head>
 <body>
-    <header>
-        <h1>BDIS Podcasts</h1>
-        <p>Розподілена система збору та пошуку подкастів</p>
-    </header>
+<header class="topbar">
+    <div class="brand">
+        <div class="brand-logo">БД</div>
+        <div><span class="brand-name">BDIS · Подкасти та Гості</span><span class="brand-sub">Polyglot persistence: MongoDB · Elasticsearch · Neo4j · Redis</span></div>
+    </div>
+    <nav class="tabs" id="tabs">
+        <a href="#overview" data-tab="overview">Огляд</a>
+        <a href="#cluster" data-tab="cluster">Кластер</a>
+        <a href="#search" data-tab="search">Пошук</a>
+        <a href="#catalog" data-tab="catalog">Каталог</a>
+        <a href="#graph" data-tab="graph">Граф</a>
+        <a href="#analytics" data-tab="analytics">Аналітика</a>
+        <a href="#logs" data-tab="logs">Логи</a>
+    </nav>
+    <div class="topbar-right">
+        <span class="pill" id="hp-mongo" title="MongoDB"><i class="dot"></i>Mongo <span class="ms">—</span></span>
+        <span class="pill" id="hp-elastic" title="Elasticsearch"><i class="dot"></i>ES <span class="ms">—</span></span>
+        <span class="pill" id="hp-neo4j" title="Neo4j"><i class="dot"></i>Neo4j <span class="ms">—</span></span>
+        <span class="pill" id="hp-redis" title="Redis"><i class="dot"></i>Redis <span class="ms">—</span></span>
+        <span class="pill" id="hp-gen" title="Генератор даних"><i class="dot"></i><span class="txt">Генератор —</span></span>
+        <button class="icon-btn" id="theme-toggle" title="Світла / темна тема">☾</button>
+    </div>
+</header>
 
-    <main>
-        <!-- Панель керування генератором -->
-        <section class="panel" id="generator-panel">
-            <h2>Генератор даних <span id="gen-status" class="status">Stopped</span></h2>
-            <div class="controls">
-                <label for="speed-slider">Швидкість (записів/сек):</label>
-                <input type="range" id="speed-slider" min="1" max="5000" value="100">
-                <span id="speed-value">100</span>
-                <button id="btn-start">Start</button>
-                <button id="btn-stop">Stop</button>
-                <button id="btn-reset">Reset</button>
-                <span>Завантажено: <b id="gen-loaded">0</b></span>
+<div class="banner" id="degraded-banner" hidden></div>
+<div class="banner bad" id="queue-banner" hidden></div>
+
+<main>
+<!-- ======================================================= ОГЛЯД -->
+<section class="tab-page" id="tab-overview">
+    <div class="grid" style="grid-template-columns: minmax(0,1.35fr) minmax(0,1fr) minmax(0,1fr);">
+        <div class="card">
+            <div class="card-head">
+                <h2>Генератор даних</h2><span class="sub">запис у MongoDB → Elasticsearch → Neo4j</span>
+                <div class="right"><span class="state-big stopped" id="gen-state">Зупинено</span></div>
             </div>
-        </section>
-
-        <!-- Статистика -->
-        <section class="panel" id="stats-panel">
-            <h2>Статистика</h2>
-            <div class="stats-grid">
-                <div class="stat"><span class="stat-label">MongoDB</span><span class="stat-value" id="stat-mongo">0</span></div>
-                <div class="stat"><span class="stat-label">Elasticsearch</span><span class="stat-value" id="stat-elastic">0</span></div>
-                <div class="stat"><span class="stat-label">Neo4j</span><span class="stat-value" id="stat-neo4j">0</span></div>
-                <div class="stat"><span class="stat-label">Cache Hits</span><span class="stat-value" id="stat-cache-hits">0</span></div>
-                <div class="stat"><span class="stat-label">Cache Hit Rate</span><span class="stat-value" id="stat-cache-rate">0%</span></div>
-                <div class="stat"><span class="stat-label">Queries</span><span class="stat-value" id="stat-queries">0</span></div>
-                <div class="stat"><span class="stat-label">Generator Speed</span><span class="stat-value" id="stat-speed">0</span></div>
-                <div class="stat"><span class="stat-label">Total Loaded</span><span class="stat-value" id="stat-loaded">0</span></div>
+            <div class="speed-row">
+                <div>
+                    <input type="range" id="speed-slider" min="0" max="1000" step="1" value="500" aria-label="Швидкість (логарифмічна шкала)">
+                    <div class="scale-ticks" id="speed-ticks"></div>
+                </div>
+                <div class="row nowrap"><input type="number" id="speed-input" min="10" max="5000" step="10" value="100"><span class="muted small">зап/с</span></div>
             </div>
-        </section>
-
-        <!-- Пошук та епізоди (єдина секція) -->
-        <section class="panel" id="search-panel">
-            <h2>Епізоди</h2>
-            <div class="search-bar">
-                <input type="text" id="search-input" placeholder="Пошук по назві, опису, транскрипту, гостях...">
-                <button id="btn-search">Шукати</button>
+            <div class="row">
+                <span class="muted small">Пресети:</span>
+                <span class="seg" id="speed-presets">
+                    <button data-v="10">10</button><button data-v="100">100</button><button data-v="500">500</button><button data-v="1000">1000</button><button data-v="5000">5000</button>
+                </span>
+                <span class="spacer"></span>
+                <button class="btn good" id="btn-start">▶ Start</button>
+                <button class="btn" id="btn-stop">■ Stop</button>
+                <button class="btn danger" id="btn-reset">Reset</button>
             </div>
-            <div class="filters">
-                <select id="filter-topic">
-                    <option value="">Всі теми</option>
-                    <option value="ml">ML</option>
-                    <option value="startups">Startups</option>
-                    <option value="history">History</option>
-                    <option value="science">Science</option>
-                    <option value="cinema">Cinema</option>
-                </select>
-                <select id="filter-year">
-                    <option value="">Всі роки</option>
-                    <option value="2025">2025</option>
-                    <option value="2024">2024</option>
-                    <option value="2023">2023</option>
-                </select>
-                <label>Від <input type="range" id="dur-min" min="5" max="180" value="5"> <span id="dur-min-val">5</span> хв</label>
-                <label>До <input type="range" id="dur-max" min="5" max="180" value="180"> <span id="dur-max-val">180</span> хв</label>
+            <div class="paused-reason" id="gen-paused" hidden></div>
+            <div class="divider"></div>
+            <dl class="kv" id="gen-kv">
+                <dt>Цільова швидкість</dt><dd id="gen-speed">—</dd>
+                <dt>Фактична швидкість</dt><dd id="gen-actual">—</dd>
+                <dt title="Backpressure (AIMD): генератор отримує відгук — медіану часу запису батчу. Довше за SLO — швидкість ×0,7, швидше — плавно росте до цільової">Backpressure</dt>
+                <dd><span id="gen-bp">—</span>
+                    <span class="small muted" style="margin-left:6px">SLO <input id="bp-slo" type="number" min="20" step="50" style="width:64px" class="mono"> мс</span>
+                    <button class="btn xs" id="bp-slo-set">OK</button></dd>
+                <dt>Завантажено всього</dt><dd id="gen-loaded">—</dd>
+                <dt>Позиція у корпусі</dt><dd id="gen-offset">—</dd>
+                <dt>Помилка</dt><dd id="gen-error">—</dd>
+            </dl>
+        </div>
+
+        <div class="card">
+            <div class="card-head"><h2>Тіньовий читач</h2><span class="sub">фонове навантаження на читання</span>
+                <div class="right"><span class="badge" id="shadow-state">вимкнено</span></div></div>
+            <p class="caption">Імітує користувачів: пошук, картки, списки, графові запити. Частка повторів — щоб показати попадання в кеш Redis.</p>
+            <div class="slider-block">
+                <div class="row"><span>Цільовий RPS</span><span class="val" id="shadow-rps-val">0</span></div>
+                <input type="range" id="shadow-rps" min="0" max="200" step="1" value="0">
             </div>
-            <div id="facets" class="facets"></div>
-            <div id="results-info"></div>
-            <div id="results-list"></div>
-            <div class="pagination">
-                <button id="btn-prev">Prev</button>
-                <span id="page-info">1 / 1</span>
-                <button id="btn-next">Next</button>
+            <div class="slider-block">
+                <div class="row"><span>Частка повторних запитів</span><span class="val" id="shadow-rep-val">0%</span></div>
+                <input type="range" id="shadow-rep" min="0" max="20" step="1" value="20">
             </div>
-        </section>
-        <!-- Гості (Neo4j графові запити) -->
-        <section class="panel" id="guests-panel">
-            <h2>Гості <span class="meta">(Neo4j)</span></h2>
+            <div class="row"><span class="seg" id="shadow-presets"><button data-v="0">0</button><button data-v="10">10</button><button data-v="20">20</button><button data-v="50">50</button><button data-v="100">100</button><button data-v="200">200</button></span><span class="muted small">RPS</span></div>
+            <div class="divider"></div>
+            <dl class="kv">
+                <dt>Фактичний RPS</dt><dd id="shadow-actual">—</dd>
+                <dt>Фактичні повтори</dt><dd id="shadow-actual-rep">—</dd>
+                <dt>Мікс запитів</dt><dd id="shadow-mix" class="small">—</dd>
+            </dl>
+        </div>
 
-            <!-- Пошук гостя по імені -->
-            <div class="search-bar">
-                <input type="text" id="guest-search" placeholder="Пошук гостя по імені...">
-                <button id="btn-guest-search">Шукати</button>
-            </div>
-            <div id="guest-results"></div>
-
-            <!-- Топ гостей (Person → Episode → Show, 3 рівні) -->
-            <h3>Топ гостей по різноманітності шоу</h3>
-            <p class="meta">Запит: Person → Episode → Show (3 рівні зв'язків)</p>
-            <button id="btn-top-guests">Завантажити</button>
-            <div id="top-guests-results"></div>
-
-            <!-- Найкоротший шлях між гостями (shortestPath) -->
-            <h3>Зв'язок між гостями</h3>
-            <p class="meta">Запит: shortestPath через спільні епізоди</p>
-            <div class="search-bar">
-                <input type="text" id="path-person1" placeholder="ID гостя 1 (напр. p_00010)">
-                <input type="text" id="path-person2" placeholder="ID гостя 2 (напр. p_00050)">
-                <button id="btn-shortest-path">Знайти шлях</button>
-            </div>
-            <div id="path-results"></div>
-        </section>
-
-        <!-- Шоу (Neo4j графові запити) -->
-        <section class="panel" id="shows-panel">
-            <h2>Шоу <span class="meta">(Neo4j)</span></h2>
-
-            <!-- Список шоу -->
-            <div class="filters">
-                <select id="show-topic-filter">
-                    <option value="">Всі теми</option>
-                    <option value="ml">ML</option>
-                    <option value="startups">Startups</option>
-                    <option value="history">History</option>
-                    <option value="science">Science</option>
-                    <option value="cinema">Cinema</option>
-                </select>
-                <button id="btn-load-shows">Завантажити</button>
-            </div>
-            <div id="shows-list"></div>
-
-            <!-- Спільні гості між двома шоу (4 рівні зв'язків) -->
-            <h3>Спільні гості між шоу</h3>
-            <p class="meta">Запит: Show ← Episode ← Person → Episode → Show (4 рівні зв'язків)</p>
-            <div class="search-bar">
-                <input type="text" id="common-show1" placeholder="ID шоу 1 (напр. show_0001)">
-                <input type="text" id="common-show2" placeholder="ID шоу 2 (напр. show_0010)">
-                <button id="btn-common-guests">Знайти спільних гостей</button>
-            </div>
-            <div id="common-guests-results"></div>
-        </section>
-
-    </main>
-
-    <!-- Модальне вікно: картка епізоду / сторінка гостя -->
-    <div id="modal" class="modal" hidden>
-        <div class="modal-box">
-            <button id="modal-close">✕</button>
-            <div id="modal-body"></div>
+        <div class="card">
+            <div class="card-head"><h2>Вимога: затримка</h2><span class="sub">&lt; 100 мс при ≥ 10 RPS</span></div>
+            <div id="req-verdict"></div>
+            <div class="divider"></div>
+            <div class="section-title">Затримка за джерелом (p50, останнє вікно)</div>
+            <div id="src-bars"></div>
         </div>
     </div>
 
-    <script src="js/api.js"></script>
-    <script src="js/theme.js"></script>
-    <script src="js/app.js"></script>
+    <div class="kpis mt" id="kpis"></div>
+
+    <div class="grid g-2 mt">
+        <div class="card"><div class="card-head"><h2>Швидкість запису по БД</h2><span class="sub">зап/с, останні 120 с</span></div><div id="ch-write"></div></div>
+        <div class="card"><div class="card-head"><h2>Читання: RPS та затримка</h2><span class="sub">p50 / p95, мс · поріг 100 мс</span></div><div id="ch-latency"></div><div id="ch-readrps" class="mt"></div></div>
+        <div class="card"><div class="card-head"><h2>Затримка за джерелом даних (p50)</h2><span class="sub">логарифмічна шкала, мс</span></div><div id="ch-sources"></div></div>
+        <div class="card"><div class="card-head"><h2>Кеш Redis: hit rate</h2><span class="sub">частка відповідей з кешу, %</span></div><div id="ch-cache"></div></div>
+    </div>
+
+    <div class="card mt">
+        <div class="card-head"><h2>Останні пошукові запити</h2><span class="sub">Redis list recent:queries</span>
+            <div class="right"><span class="seg" id="recent-origin"><button data-v="user" class="on">Користувач</button><button data-v="shadow">Тіньовий</button><button data-v="all">Усі</button></span></div></div>
+        <div class="table-wrap scroll-y" id="recent-table"></div>
+    </div>
+</section>
+
+<!-- ======================================================= КЛАСТЕР -->
+<section class="tab-page" id="tab-cluster">
+    <div class="page-head"><h1>Кластер MongoDB</h1><p>4 сервери × 3 члени реплік-сетів: 3 шарди (shard1RS..shard3RS) + configRS, роутери mongos. Оновлення щосекунди.</p>
+        <span class="spacer"></span><span class="badge" id="cl-meta">—</span></div>
+    <div id="cl-error"></div>
+    <div class="servers" id="cl-servers"></div>
+    <div class="card mt">
+        <div class="card-head"><h2>Запис по шардах і черга перед MongoDB</h2>
+            <span class="sub">недоступна шарда не гальмує інші: її документи накопичуються в черзі (Redis → пам'ять → диск) і дозаписуються, коли вона повертається</span>
+            <div class="right row">
+                <label class="small muted" for="mq-limit">ліміт черги</label>
+                <input id="mq-limit" type="number" min="100" step="100" style="width:90px" class="mono">
+                <button class="btn xs" id="mq-limit-set">Застосувати</button>
+            </div></div>
+        <div class="table-wrap" id="cl-mq"></div>
+        <div class="small muted" id="cl-mq-note" style="margin-top:6px"></div>
+    </div>
+    <div class="grid g-3 mt">
+        <div class="card span-2">
+            <div class="card-head"><h2>Реплік-сети</h2><span class="sub">більшість (2 з 3) потрібна, щоб обрати PRIMARY і приймати записи</span></div>
+            <div class="table-wrap" id="cl-rs"></div>
+            <div class="section-title">Роутери mongos</div>
+            <div id="cl-mongos" class="row"></div>
+        </div>
+        <div class="card">
+            <div class="card-head"><h2>Хронологія подій</h2><span class="sub">failover, падіння та відновлення</span>
+                <div class="right"><button class="btn xs ghost" id="cl-clear-events">очистити</button></div></div>
+            <ul class="timeline" id="cl-events"></ul>
+        </div>
+        <div class="card">
+            <div class="card-head"><h2>Документи по шардах</h2><span class="sub" id="cl-shardkey"></span></div>
+            <div id="cl-shards-chart"></div>
+            <div class="table-wrap" id="cl-shards-table"></div>
+        </div>
+        <div class="card">
+            <div class="card-head"><h2>Outbox та ресинхронізація</h2><span class="sub">записи, що чекають ES / Neo4j</span></div>
+            <div id="cl-outbox"></div>
+        </div>
+        <div class="card">
+            <details class="hint" id="demo-hint" open>
+                <summary>Сценарій демонстрації</summary>
+                <div id="demo-cmds"></div>
+            </details>
+        </div>
+    </div>
+</section>
+
+<!-- ======================================================= ПОШУК -->
+<section class="tab-page" id="tab-search">
+    <div class="page-head"><h1>Повнотекстовий пошук</h1><p>Elasticsearch (транскрипції, описи, назви) з кешуванням у Redis та нормалізацією запиту.</p></div>
+    <div class="card">
+        <div class="row nowrap">
+            <div class="search-box">
+                <input type="search" class="big-input" id="s-query" placeholder="Пошук по назві, опису, транскрипції…" autocomplete="off">
+                <div class="suggest" id="s-suggest" hidden></div>
+            </div>
+            <button class="btn primary" id="s-go" style="height:40px">Шукати</button>
+            <button class="btn" id="s-repeat" style="height:40px" title="Надіслати той самий запит ще раз (MISS → HIT)">↻ Повторити запит</button>
+        </div>
+        <div class="filters">
+            <label class="field">Тема<select id="s-topic"><option value="">усі теми</option></select></label>
+            <label class="field">Рік<select id="s-year"><option value="">усі роки</option></select></label>
+            <label class="field">Тривалість від, хв<input type="number" id="s-dmin" min="0" max="600" placeholder="0"></label>
+            <label class="field">до, хв<input type="number" id="s-dmax" min="0" max="600" placeholder="∞"></label>
+            <label class="field">Сортування<select id="s-sort">
+                <option value="relevance">за релевантністю</option>
+                <option value="newest">новіші спершу</option>
+                <option value="oldest">старіші спершу</option>
+                <option value="longest">довші спершу</option>
+                <option value="shortest">коротші спершу</option></select></label>
+            <label class="field">На сторінці<select id="s-size"><option>10</option><option selected>20</option><option>50</option></select></label>
+            <button class="btn ghost" id="s-clear">Скинути фільтри</button>
+        </div>
+        <div class="row mt">
+            <span class="muted small">Приклади (нормалізація: порядок слів, регістр, закінчення → той самий ключ кешу):</span>
+            <span id="s-examples"></span>
+        </div>
+    </div>
+    <div class="grid g-main-side mt">
+        <div class="card">
+            <div class="card-head"><h2 id="s-total">Результати</h2><div class="right" id="s-active-filters"></div></div>
+            <div id="s-results"><div class="empty">Введіть запит або оберіть приклад вище</div></div>
+            <div class="pager" id="s-pager"></div>
+        </div>
+        <div>
+            <div class="card">
+                <div class="card-head"><h2>Діагностика запиту</h2></div>
+                <div id="s-diag"><div class="empty">ще не було запитів</div></div>
+                <div class="section-title">Історія часу для цього ключа кешу</div>
+                <div id="s-hist"><div class="empty small">—</div></div>
+            </div>
+            <div class="card mt">
+                <div class="card-head"><h2>Фасети</h2><span class="sub">клік — застосувати фільтр</span></div>
+                <div id="s-facets"><div class="empty small">—</div></div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ======================================================= КАТАЛОГ -->
+<section class="tab-page" id="tab-catalog">
+    <div id="cat-list-view">
+        <div class="page-head"><h1>Каталог епізодів</h1><p>MongoDB: фільтрація за темою, роком, тривалістю; пагінація skip/limit.</p></div>
+        <div class="card">
+            <div class="filters" style="margin-top:0">
+                <label class="field">Тема<select id="c-topic"><option value="">усі теми</option></select></label>
+                <label class="field">Рік<select id="c-year"><option value="">усі роки</option></select></label>
+                <label class="field">Тривалість від, хв<input type="number" id="c-dmin" min="0" placeholder="0"></label>
+                <label class="field">до, хв<input type="number" id="c-dmax" min="0" placeholder="∞"></label>
+                <span class="seg" id="c-dur-presets"><button data-v="0-30">&lt; 30 хв</button><button data-v="30-60">30–60</button><button data-v="60-90">60–90</button><button data-v="90-">&gt; 90</button></span>
+                <button class="btn ghost" id="c-clear">Скинути</button>
+                <span class="spacer"></span>
+                <span class="muted small" id="c-info"></span>
+            </div>
+        </div>
+        <div class="card mt">
+            <div id="c-list"><div class="loading">Завантаження…</div></div>
+            <div class="pager" id="c-pager"></div>
+        </div>
+    </div>
+    <div id="cat-detail-view" hidden>
+        <div class="crumbs" id="cat-crumbs"></div>
+        <div id="cat-detail"></div>
+    </div>
+</section>
+
+<!-- ======================================================= ГРАФ -->
+<section class="tab-page" id="tab-graph">
+    <div class="page-head"><h1>Графові запити (Neo4j)</h1><p>Вузли: <code>(:Person)</code> <code>(:Episode)</code> <code>(:Show)</code>; зв'язки <code>HOSTS</code>, <code>APPEARED_IN</code>, <code>BELONGS_TO</code>.</p></div>
+    <div class="grid g-2">
+        <div class="card">
+            <div class="card-head"><h2>Пошук гостей</h2></div>
+            <p class="caption">Person → Episode → Show, 2 рівні · <code>toLower(p.name) CONTAINS $name</code></p>
+            <div class="row nowrap"><input type="text" id="g-person-q" placeholder="Ім'я, напр. Олійник" style="flex:1"><button class="btn primary" id="g-person-go">Шукати</button></div>
+            <div id="g-persons" class="mt"></div>
+        </div>
+        <div class="card">
+            <div class="card-head"><h2>Найкоротший шлях між людьми</h2></div>
+            <p class="caption"><code>shortestPath((p1)-[:APPEARED_IN|BELONGS_TO*]-(p2))</code> · кнопки «Обрати» заповнюють поля</p>
+            <div class="row nowrap">
+                <input type="text" class="mono-input" id="path-person1" placeholder="p_00010" style="flex:1">
+                <button class="btn sm ghost" id="path-swap" title="Поміняти місцями">⇄</button>
+                <input type="text" class="mono-input" id="path-person2" placeholder="p_00050" style="flex:1">
+                <button class="btn primary" id="btn-shortest-path">Знайти шлях</button>
+            </div>
+            <div id="path-results" class="mt"></div>
+        </div>
+        <div class="card">
+            <div class="card-head"><h2>Топ гостей за різноманітністю шоу</h2><div class="right"><button class="btn sm" id="g-top-go">Оновити</button></div></div>
+            <p class="caption">Person → Episode → Show, 3 рівні · <code>count(DISTINCT s)</code></p>
+            <div class="table-wrap scroll-y" id="g-top"></div>
+        </div>
+        <div class="card">
+            <div class="card-head"><h2>Спільні гості двох подкастів</h2></div>
+            <p class="caption">Show ← Episode ← Person → Episode → Show, 4 рівні</p>
+            <div class="row nowrap">
+                <select id="cg-show1" style="flex:1"></select><select id="cg-show2" style="flex:1"></select>
+                <button class="btn primary" id="cg-go">Знайти</button>
+            </div>
+            <div id="cg-results" class="mt"></div>
+        </div>
+        <div class="card">
+            <div class="card-head"><h2>Подкасти</h2><div class="right"><select id="g-shows-topic"><option value="">усі теми</option></select></div></div>
+            <p class="caption">Show ← Episode ← Person · кількість епізодів і унікальних гостей</p>
+            <div class="table-wrap scroll-y" id="g-shows"></div>
+        </div>
+        <div class="card">
+            <div class="card-head"><h2>Мережа співпраці</h2><div class="right">
+                <input type="text" class="mono-input" id="collab-pid" placeholder="p_00094" style="width:120px">
+                <select id="collab-depth"><option value="1">глибина 1</option><option value="2" selected>глибина 2</option><option value="3">глибина 3</option></select>
+                <button class="btn sm primary" id="collab-go">Показати</button></div></div>
+            <p class="caption">BFS по <code>(a)-[:APPEARED_IN]->(:Episode)<-[:APPEARED_IN]-(b)</code>; кільця = відстань від центру</p>
+            <div id="collab" class="collab"><div class="empty small">Оберіть людину (кнопка «Мережа» у пошуку або введіть ID)</div></div>
+        </div>
+    </div>
+</section>
+
+<!-- ======================================================= АНАЛІТИКА -->
+<section class="tab-page" id="tab-analytics">
+    <div class="page-head"><h1>Аналітика по шардах</h1><p>Розподілені обчислення над шардованою колекцією episodes.</p></div>
+    <div class="card">
+        <div class="card-head"><h2>Map-Reduce по шардах</h2><span class="sub">map — паралельно на кожному шарді (читання з SECONDARY), reduce — у застосунку</span>
+            <div class="right"><span class="seg" id="mr-metric"><button data-v="topics" class="on">Теми</button><button data-v="duration">Тривалість</button><button data-v="guests">Гості</button><button data-v="years">Роки</button></span>
+                <button class="btn primary" id="mr-go">▶ Запустити</button></div></div>
+        <div id="mr-out"><div class="empty">Натисніть «Запустити»</div></div>
+    </div>
+    <div class="grid g-2 mt">
+        <div class="card">
+            <div class="card-head"><h2>Explain: targeted vs scatter-gather</h2>
+                <div class="right"><input type="text" class="mono-input" id="ex-show" value="show_0001" style="width:110px"><select id="ex-year"></select><button class="btn primary sm" id="ex-go">Порівняти</button></div></div>
+            <p class="caption">Запит із ключем шардування (<code>show_id</code>) mongos надсилає <b>лише на один шард</b>; без нього — <b>на всі шарди</b> і зливає результати (SHARD_MERGE).</p>
+            <div class="grid g-2" id="ex-out"><div class="empty">—</div></div>
+        </div>
+        <div class="card">
+            <div class="card-head"><h2>Бенчмарк запису: 1 шард vs 3 шарди</h2>
+                <div class="right"><span class="seg" id="bench-n"><button data-v="1000">1000</button><button data-v="5000" class="on">5000</button><button data-v="20000">20000</button></span>
+                    <button class="btn primary sm" id="bench-go">▶ Запустити</button></div></div>
+            <p class="caption">Ті самі документи вставляються в нешардовану колекцію та в шардовану (hashed key) — запис розпаралелюється між шардами.</p>
+            <div id="bench-out"><div class="empty">Оберіть кількість документів і натисніть «Запустити»</div></div>
+        </div>
+        <div class="card">
+            <div class="card-head"><h2>Епізоди за темами</h2><span class="sub">Mongo aggregate: $unwind + $group</span><div class="right"><button class="btn sm" id="agg-go">Оновити</button></div></div>
+            <div id="agg-topics"></div>
+        </div>
+        <div class="card">
+            <div class="card-head"><h2>Середня тривалість за темами</h2><span class="sub">$avg duration_sec, хв</span></div>
+            <div id="agg-duration"></div>
+        </div>
+    </div>
+</section>
+
+<!-- ======================================================= ЛОГИ -->
+<section class="tab-page" id="tab-logs">
+    <div class="grid" style="grid-template-columns: minmax(0,1fr) 320px;">
+        <div class="card">
+            <div class="row" style="margin-bottom:10px">
+                <span class="seg" id="log-level"><button data-v="DEBUG">DEBUG</button><button data-v="INFO" class="on">INFO</button><button data-v="WARNING">WARNING</button><button data-v="ERROR">ERROR</button></span>
+                <input type="search" id="log-q" placeholder="Фільтр тексту / логера…" style="width:240px">
+                <button class="btn sm" id="log-server">Шукати на сервері</button>
+                <button class="btn sm on" id="log-autoscroll">Автопрокрутка</button>
+                <button class="btn sm" id="log-pause">Пауза</button>
+                <button class="btn sm ghost" id="log-clear">Очистити</button>
+                <span class="spacer"></span>
+                <span class="badge" id="log-conn">не підключено</span>
+                <span class="muted small mono" id="log-count">0</span>
+            </div>
+            <div class="logbox" id="logbox"></div>
+        </div>
+        <div>
+            <div class="card">
+                <div class="card-head"><h2>Рівні логування</h2><span class="sub">змінюються на льоту</span></div>
+                <div id="lvl-list"></div>
+                <div class="divider"></div>
+                <div class="section-title">Швидкі дії</div>
+                <div class="row"><button class="btn sm" id="lvl-loader-debug">app.loader → DEBUG</button><button class="btn sm" id="lvl-loader-info">app.loader → INFO</button></div>
+                <p class="caption mt">DEBUG для <code>app.loader</code> показує час запису кожного батча в кожну БД.</p>
+            </div>
+            <div class="card mt">
+                <div class="card-head"><h2>Результати пошуку на сервері</h2></div>
+                <div id="log-server-out" class="small"><div class="empty small">GET /api/logs?q=&amp;level=</div></div>
+            </div>
+        </div>
+    </div>
+</section>
+</main>
+
+<div class="toasts" id="toasts"></div>
+<pre id="js-errors" hidden style="position:fixed;left:0;bottom:0;max-width:60vw;background:#c62828;color:#fff;font-size:11px;padding:6px;z-index:99;white-space:pre-wrap"></pre>
+
+<script src="js/api.js"></script>
+<script src="js/util.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/app.js"></script>
+<script src="js/tabs/overview.js"></script>
+<script src="js/tabs/cluster.js"></script>
+<script src="js/tabs/search.js"></script>
+<script src="js/tabs/catalog.js"></script>
+<script src="js/tabs/graph.js"></script>
+<script src="js/tabs/analytics.js"></script>
+<script src="js/tabs/logs.js"></script>
+<script>App.start();</script>
 </body>
 </html>

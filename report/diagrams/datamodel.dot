@@ -1,0 +1,12 @@
+digraph dm {
+  graph [rankdir=LR, fontname="Noto Sans", fontsize=12, nodesep=0.4, ranksep=0.7, pad=0.3];
+  node  [fontname="Noto Sans", fontsize=10, shape=ellipse, style=filled, fillcolor="#e1ecfb", color="#3367d6"];
+  edge  [fontname="Noto Sans", fontsize=10, color="#3367d6"];
+  host  [label="Person\n(ведучий)\nperson_id, name"];
+  guest [label="Person\n(гість)\nperson_id, name"];
+  ep    [label="Episode\nepisode_id, title,\npublished, duration_sec", fillcolor="#e3f4e1", color="#2e7d32"];
+  show  [label="Show\nshow_id, show_title,\ntopics[]", fillcolor="#fff3d6", color="#b26a00"];
+  host -> show [label=":HOSTS\n(ВЕДЕ)"];
+  ep -> show [label=":BELONGS_TO\n(НАЛЕЖИТЬ)"];
+  guest -> ep [label=":APPEARED_IN\n(ВИСТУПИВ_У)"];
+}

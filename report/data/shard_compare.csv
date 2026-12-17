@@ -1,0 +1,4 @@
+n,runs,single_mean,single_stdev,sharded_mean,sharded_stdev,speedup,speedup_api_mean,distribution,distribution_pct
+1000,3,25927.7,7166.4,28676.0,5155.8,1.11,1.13,"{""shard1RS"": 350, ""shard2RS"": 305, ""shard3RS"": 345}","{""shard1RS"": 35.0, ""shard2RS"": 30.5, ""shard3RS"": 34.5}"
+5000,3,20019.3,1792.3,23945.4,1992.7,1.2,1.2,"{""shard1RS"": 1750, ""shard2RS"": 1525, ""shard3RS"": 1725}","{""shard1RS"": 35.0, ""shard2RS"": 30.5, ""shard3RS"": 34.5}"
+20000,3,23557.2,3038.8,22749.2,1951.4,0.97,0.97,"{""shard1RS"": 7000, ""shard2RS"": 6100, ""shard3RS"": 6900}","{""shard1RS"": 35.0, ""shard2RS"": 30.5, ""shard3RS"": 34.5}"

@@ -1,0 +1,7 @@
+path,concurrency,seconds,ops,errors,practical_ops_s,single_p50_ms,theoretical_1conn_ops_s,theoretical_ops_s,efficiency
+redis GET,32,5.0,107462,0,21488.1,0.112,8933.2,285861.0,0.075
+ES _search (той самий),32,5.11,869,0,170.0,30.426,32.9,1051.7,0.162
+ES _search (різні),32,5.09,1526,0,300.1,17.086,58.5,1872.9,0.16
+Mongo find_one(id),32,5.0,14548,0,2907.8,1.108,902.6,28884.4,0.101
+API /search HIT → Redis,32,5.02,4048,0,806.5,1.434,697.4,22317.2,0.036
+API /search MISS → ES,32,5.07,1087,0,214.4,23.399,42.7,1367.6,0.157

@@ -1,0 +1,246 @@
+{
+  "env": {
+    "base": "http://localhost:8000/api",
+    "started_at": "2026-12-17 07:38:55",
+    "platform": "Linux x86_64",
+    "cpu_count": 12,
+    "argv": [
+      "--base",
+      "http://localhost:8000/api"
+    ]
+  },
+  "api_keys": [
+    {
+      "query": "reel till",
+      "cache_key": "search:v717:reel till|||||1|20",
+      "total": 10000
+    },
+    {
+      "query": "cosmos james",
+      "cache_key": "search:v717:cosmo jam|||||1|20",
+      "total": 10000
+    },
+    {
+      "query": "pivot stay",
+      "cache_key": "search:v717:pivot stay|||||1|20",
+      "total": 10000
+    },
+    {
+      "query": "algorithm wrong",
+      "cache_key": "search:v717:algorithm wrong|||||1|20",
+      "total": 343
+    },
+    {
+      "query": "olivia hidden",
+      "cache_key": "search:v717:hidden olivia|||||1|20",
+      "total": 1944
+    },
+    {
+      "query": "narrative idea",
+      "cache_key": "search:v717:idea narrativ|||||1|20",
+      "total": 10000
+    },
+    {
+      "query": "talking retrospective",
+      "cache_key": "search:v717:retrospectiv talk|||||1|20",
+      "total": 118
+    },
+    {
+      "query": "growth computer",
+      "cache_key": "search:v717:computer growth|||||1|20",
+      "total": 2119
+    },
+    {
+      "query": "carter matthew",
+      "cache_key": "search:v717:carter matthew|||||1|20",
+      "total": 3288
+    },
+    {
+      "query": "office modern",
+      "cache_key": "search:v717:modern offic|||||1|20",
+      "total": 8072
+    }
+  ],
+  "api_repeat_sources": {
+    "redis": 500
+  },
+  "latency": [
+    {
+      "path": "API /search MISS → ES",
+      "n": 10,
+      "errors": 0,
+      "p50_ms": 25.71,
+      "p95_ms": 49.62,
+      "p99_ms": 56.21,
+      "mean_ms": 28.41,
+      "max_ms": 57.86,
+      "layer": "client"
+    },
+    {
+      "path": "API /search HIT → Redis",
+      "n": 500,
+      "errors": 0,
+      "p50_ms": 1.32,
+      "p95_ms": 1.67,
+      "p99_ms": 2.08,
+      "mean_ms": 1.37,
+      "max_ms": 5.08,
+      "layer": "client"
+    },
+    {
+      "path": "API /search MISS → ES",
+      "n": 10,
+      "errors": 0,
+      "p50_ms": 24.08,
+      "p95_ms": 46.81,
+      "p99_ms": 52.79,
+      "mean_ms": 26.68,
+      "max_ms": 54.28,
+      "layer": "server_took_ms"
+    },
+    {
+      "path": "API /search HIT → Redis",
+      "n": 500,
+      "errors": 0,
+      "p50_ms": 0.34,
+      "p95_ms": 0.48,
+      "p99_ms": 0.62,
+      "mean_ms": 0.35,
+      "max_ms": 0.88,
+      "layer": "server_took_ms"
+    },
+    {
+      "path": "redis GET",
+      "n": 500,
+      "errors": 0,
+      "p50_ms": 0.09,
+      "p95_ms": 0.13,
+      "p99_ms": 0.18,
+      "mean_ms": 0.1,
+      "max_ms": 0.28,
+      "layer": "direct"
+    },
+    {
+      "path": "ES _search (той самий)",
+      "n": 500,
+      "errors": 0,
+      "p50_ms": 30.48,
+      "p95_ms": 36.67,
+      "p99_ms": 44.01,
+      "mean_ms": 31.27,
+      "max_ms": 60.23,
+      "layer": "direct"
+    },
+    {
+      "path": "ES _search (різні)",
+      "n": 500,
+      "errors": 0,
+      "p50_ms": 18.1,
+      "p95_ms": 30.94,
+      "p99_ms": 53.41,
+      "mean_ms": 19.06,
+      "max_ms": 105.55,
+      "layer": "direct"
+    },
+    {
+      "path": "Mongo find_one(id)",
+      "n": 500,
+      "errors": 0,
+      "p50_ms": 0.69,
+      "p95_ms": 0.89,
+      "p99_ms": 0.95,
+      "mean_ms": 0.71,
+      "max_ms": 3.35,
+      "layer": "direct"
+    }
+  ],
+  "throughput": [
+    {
+      "path": "redis GET",
+      "concurrency": 32,
+      "seconds": 5.0,
+      "ops": 107462,
+      "errors": 0,
+      "practical_ops_s": 21488.1,
+      "single_p50_ms": 0.112,
+      "theoretical_1conn_ops_s": 8933.2,
+      "theoretical_ops_s": 285861.0,
+      "efficiency": 0.075
+    },
+    {
+      "path": "ES _search (той самий)",
+      "concurrency": 32,
+      "seconds": 5.11,
+      "ops": 869,
+      "errors": 0,
+      "practical_ops_s": 170.0,
+      "single_p50_ms": 30.426,
+      "theoretical_1conn_ops_s": 32.9,
+      "theoretical_ops_s": 1051.7,
+      "efficiency": 0.162
+    },
+    {
+      "path": "ES _search (різні)",
+      "concurrency": 32,
+      "seconds": 5.09,
+      "ops": 1526,
+      "errors": 0,
+      "practical_ops_s": 300.1,
+      "single_p50_ms": 17.086,
+      "theoretical_1conn_ops_s": 58.5,
+      "theoretical_ops_s": 1872.9,
+      "efficiency": 0.16
+    },
+    {
+      "path": "Mongo find_one(id)",
+      "concurrency": 32,
+      "seconds": 5.0,
+      "ops": 14548,
+      "errors": 0,
+      "practical_ops_s": 2907.8,
+      "single_p50_ms": 1.108,
+      "theoretical_1conn_ops_s": 902.6,
+      "theoretical_ops_s": 28884.4,
+      "efficiency": 0.101
+    },
+    {
+      "path": "API /search HIT → Redis",
+      "concurrency": 32,
+      "seconds": 5.02,
+      "ops": 4048,
+      "errors": 0,
+      "practical_ops_s": 806.5,
+      "single_p50_ms": 1.434,
+      "theoretical_1conn_ops_s": 697.4,
+      "theoretical_ops_s": 22317.2,
+      "efficiency": 0.036
+    },
+    {
+      "path": "API /search MISS → ES",
+      "concurrency": 32,
+      "seconds": 5.07,
+      "ops": 1087,
+      "errors": 0,
+      "practical_ops_s": 214.4,
+      "single_p50_ms": 23.399,
+      "theoretical_1conn_ops_s": 42.7,
+      "theoretical_ops_s": 1367.6,
+      "efficiency": 0.157
+    }
+  ],
+  "refresh_summary": {
+    "speed": 500,
+    "hits": 37,
+    "misses": 8,
+    "epochs": [
+      717,
+      718,
+      719,
+      720,
+      721,
+      722,
+      723,
+      724
+    ]
+  }
+}

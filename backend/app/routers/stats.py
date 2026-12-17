@@ -1,71 +1,39 @@
 from __future__ import annotations
 
-import logging
-
 from fastapi import APIRouter, Depends
 
-from app.dependencies import get_elastic_service, get_mongo_service, get_neo4j_service, get_redis_service
+from app.application.queries import Queries
+from app.dependencies import get_generator, get_queries, get_redis_service
+from app.loader.data_loader import GeneratorController
 from app.models.stats import CacheStats, GeneratorStatus, SystemStats
-from app.services.base import ElasticServiceBase, MongoServiceBase, Neo4jServiceBase, RedisServiceBase
-
-log = logging.getLogger(__name__)
+from app.services.base import RedisServiceBase
 
 router = APIRouter(prefix="/api/stats", tags=["stats"])
 
 
 @router.get("", response_model=SystemStats)
-async def get_stats(
-    mongo: MongoServiceBase = Depends(get_mongo_service),
-    elastic: ElasticServiceBase = Depends(get_elastic_service),
-    neo4j: Neo4jServiceBase = Depends(get_neo4j_service),
-    redis: RedisServiceBase = Depends(get_redis_service),
-):
-    # Кожен сервіс може бути тимчасово недоступний — не валимо весь ендпоінт
-    try:
-        mongo_count = await mongo.total_count()
-    except Exception:
-        log.warning("MongoDB unavailable for stats")
-        mongo_count = 0
-
-    try:
-        elastic_count = await elastic.total_indexed()
-    except Exception:
-        log.warning("Elasticsearch unavailable for stats")
-        elastic_count = 0
-
-    try:
-        neo4j_nodes = await neo4j.total_nodes()
-    except Exception:
-        log.warning("Neo4j unavailable for stats")
-        neo4j_nodes = {"persons": 0, "episodes": 0, "shows": 0}
-
-    try:
-        cache_stats = await redis.get_stats()
-    except Exception:
-        log.warning("Redis unavailable for stats")
-        cache_stats = CacheStats(total_queries=0, cache_hits=0, cache_misses=0, hit_rate=0.0)
-
-    try:
-        speed = await redis.get_generator_speed()
-    except Exception:
-        speed = 0
-
+async def get_stats(q: Queries = Depends(get_queries), gen: GeneratorController = Depends(get_generator)):
+    # Лічильники всіх БД паралельно з таймаутами — недоступна БД дає нулі, а не 500
+    c = await q.system_counts()
+    st = gen.status()
     return SystemStats(
-        total_records=mongo_count,
-        mongo_count=mongo_count,
-        elastic_count=elastic_count,
-        neo4j_nodes=neo4j_nodes,
-        cache=cache_stats,
+        total_records=c["mongo_count"],
+        mongo_count=c["mongo_count"],
+        elastic_count=c["elastic_count"],
+        neo4j_nodes=c["neo4j_nodes"],
+        cache=c["cache"],
         generator=GeneratorStatus(
-            running=False,
-            speed=speed,
-            total_loaded=mongo_count,
+            running=st["running"],
+            speed=c["speed"] if c["speed"] is not None else st["speed"],
+            total_loaded=c["mongo_count"],
+            error=st["error"],
+            offset=st["offset"],
+            cycle=st["cycle"],
+            paused_reason=st["paused_reason"],
         ),
     )
 
 
 @router.get("/cache", response_model=CacheStats)
-async def get_cache_stats(
-    redis: RedisServiceBase = Depends(get_redis_service),
-):
+async def get_cache_stats(redis: RedisServiceBase = Depends(get_redis_service)):
     return await redis.get_stats()

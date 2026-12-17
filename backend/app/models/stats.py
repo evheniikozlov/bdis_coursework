@@ -14,6 +14,11 @@ class GeneratorStatus(BaseModel):
     running: bool = False
     speed: int = 0  # records per second
     total_loaded: int = 0
+    # Розширення (GET /api/generator/status)
+    error: str | None = None
+    offset: int = 0
+    cycle: int = 1
+    paused_reason: str | None = None
 
 
 class SystemStats(BaseModel):

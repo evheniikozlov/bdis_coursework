@@ -1,387 +1,192 @@
 /**
- * Головна логіка UI.
- * Єдина секція: текст є → Elasticsearch, тексту нема → MongoDB.
+ * Ядро UI: hash-роутинг вкладок (#overview, #catalog/episode/ep_x …), глобальні
+ * індикатори здоров'я компонентів у шапці, банер деградації, спільні обробники кліків.
+ * Кожна вкладка реєструється через App.register(name, {init, show(args), hide}).
  */
+const App = {
+    tabs: {},
+    currentTab: null,
+    health: null,
+    gen: null,
+    listeners: {},
 
-const $ = id => document.getElementById(id);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const hl = s => esc(s).replace(/&lt;(\/?)em&gt;/g, '<$1em>'); // з ES дозволяємо тільки <em>
-const fmt = sec => Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
-const tags = ts => (ts || []).map(t => `<span class="topic-tag">${esc(t)}</span>`).join('');
+    register(name, mod) { this.tabs[name] = mod; },
+    on(evt, fn) { (this.listeners[evt] = this.listeners[evt] || []).push(fn); },
+    emit(evt, data) { for (const fn of this.listeners[evt] || []) { try { fn(data); } catch (e) { console.error(e); } } },
+    kickGen() { if (this.genTask) this.genTask.kick(); },
+    go(hash) { if (location.hash.slice(1) === hash) this.route(); else location.hash = hash; },
 
-document.addEventListener('DOMContentLoaded', () => {
-
-    let currentPage = 1, totalPages = 1, wasRunning = false, lastCount = 0, lastLoaded = null, lastGrowth = 0;
-
-    // --- Генератор ---
-    const slider = $('speed-slider');
-    let speedTimeout = null;
-
-    slider.addEventListener('input', () => {
-        $('speed-value').textContent = slider.value;
-        clearTimeout(speedTimeout);
-        speedTimeout = setTimeout(() => api.setSpeed(parseInt(slider.value)).catch(console.error), 300);
-    });
-    $('btn-start').addEventListener('click', () => api.startGenerator().then(updateStats).catch(console.error));
-    $('btn-stop').addEventListener('click', () => { lastGrowth = 0; api.stopGenerator().then(updateStats).catch(console.error); });
-    $('btn-reset').addEventListener('click', () => { if (confirm('Очистити всі дані?')) api.resetData().then(() => { lastGrowth = 0; lastLoaded = null; updateStats(); loadResults(1); }).catch(console.error); });
-
-    // --- Статистика (polling) ---
-    async function updateStats() {
-        try {
-            const s = await api.getStats();
-            const set = (id, v) => { $(id).textContent = v; };
-            const g = s.generator || {};
-            const neo4j = Object.values(s.neo4j_nodes || {}).reduce((a, b) => a + b, 0);
-
-            set('stat-mongo', s.mongo_count.toLocaleString());
-            set('stat-elastic', s.elastic_count.toLocaleString());
-            set('stat-neo4j', neo4j.toLocaleString());
-            set('stat-cache-hits', s.cache.cache_hits.toLocaleString());
-            set('stat-cache-rate', (s.cache.hit_rate * 100).toFixed(1) + '%');
-            set('stat-queries', s.cache.total_queries.toLocaleString());
-            set('stat-speed', g.speed ?? 0);
-            set('stat-loaded', (g.total_loaded ?? 0).toLocaleString());
-            set('gen-loaded', (g.total_loaded ?? 0).toLocaleString());
-
-            const loaded = g.total_loaded ?? 0;
-            if (lastLoaded !== null && loaded > lastLoaded) lastGrowth = Date.now();
-            lastLoaded = loaded;
-            const running = !!g.running || Date.now() - lastGrowth < Math.max(3000, 200000 / (g.speed || 1));
-
-            $('gen-status').textContent = running ? 'Running' : 'Stopped';
-            $('gen-status').classList.toggle('running', running);
-            $('btn-start').disabled = running;
-
-            // Автооновлення списку при зміні кількості
-            if ((s.mongo_count !== lastCount) || (wasRunning && !running)) loadResults(currentPage);
-            wasRunning = running;
-            lastCount = s.mongo_count;
-        } catch (e) {
-            console.error('Stats error:', e);
+    route() {
+        const raw = decodeURIComponent(location.hash.slice(1) || 'overview');
+        const parts = raw.split('/').filter(Boolean);
+        let tab = parts[0];
+        // Сумісність зі старими посиланнями #episode/ID, #person/ID
+        if (tab === 'episode' || tab === 'person' || tab === 'show') { parts.unshift('catalog'); tab = 'catalog'; }
+        if (!this.tabs[tab]) tab = 'overview';
+        const args = parts.slice(1);
+        if (this.currentTab !== tab) {
+            if (this.currentTab && this.tabs[this.currentTab].hide) this.tabs[this.currentTab].hide();
+            $$('.tab-page').forEach(p => p.classList.toggle('active', p.id === 'tab-' + tab));
+            $$('#tabs a').forEach(a => a.classList.toggle('active', a.dataset.tab === tab));
+            this.currentTab = tab;
+            const mod = this.tabs[tab];
+            if (!mod._inited) { mod._inited = true; if (mod.init) mod.init(); }
+            window.scrollTo(0, 0);
+            // Негайно оновити опитування цієї вкладки
+            Poller.tasks.filter(t => t.tab === tab).forEach(t => t.kick());
+            requestAnimationFrame(() => Charts.rerenderAll());
         }
-    }
-    setInterval(updateStats, 1000);
-    updateStats();
+        if (this.tabs[tab].show) this.tabs[tab].show(args);
+        document.title = `${$$('#tabs a').find(a => a.dataset.tab === tab)?.textContent || ''} · BDIS Podcasts`;
+    },
 
-    // --- Фільтри ---
-    const durMin = $('dur-min'), durMax = $('dur-max');
-    const searchInput = $('search-input');
+    // ------------------------------------------------ Здоров'я компонентів
+    async pollHealth() {
+        let h;
+        try {
+            h = await api.healthDeep();
+            this.backendDown = false;
+        } catch (e) {
+            this.backendDown = e.status === 0 || e.status >= 500 && e.status !== 503;
+            h = { overall: 'down', components: {}, _error: e };
+        }
+        this.health = h;
+        for (const c of ['mongo', 'elastic', 'neo4j', 'redis']) {
+            const el = $('hp-' + c), comp = (h.components || {})[c];
+            el.classList.remove('ok', 'bad', 'warn');
+            const ms = el.querySelector('.ms');
+            if (!comp) { el.classList.add('warn'); ms.textContent = '?'; el.title = COMPONENT_NAMES[c] + ': невідомо'; continue; }
+            el.classList.add(comp.up ? 'ok' : 'bad');
+            ms.textContent = comp.up ? (comp.ping_ms != null ? fmt.num(comp.ping_ms, comp.ping_ms < 10 ? 1 : 0) + ' мс' : 'ok') : 'DOWN';
+            el.title = `${COMPONENT_NAMES[c]}: ${comp.up ? 'працює' : 'недоступний'}${comp.detail ? ' · ' + comp.detail : ''}`;
+        }
+        this.renderBanner();
+        this.emit('health', h);
+    },
 
-    function getFilters() {
-        const f = {
-            topic: $('filter-topic').value || undefined,
-            year: $('filter-year').value || undefined,
+    renderBanner() {
+        const b = $('degraded-banner'), h = this.health;
+        if (!h) return;
+        const effects = {
+            mongo: 'основне сховище недоступне — генератор на паузі, каталог і аналітика не працюють',
+            elastic: 'пошук переключено на MongoDB fallback ($regex, без релевантності); нові записи накопичуються в outbox',
+            neo4j: 'графові запити та рекомендації недоступні; нові записи накопичуються в outbox',
+            redis: 'кешування вимкнено — кожен пошук іде напряму в Elasticsearch',
         };
-        if (+durMin.value > 5) f.min_duration = durMin.value * 60;
-        if (+durMax.value < 180) f.max_duration = durMax.value * 60;
-        return f;
-    }
-
-    [durMin, durMax].forEach(el => el.addEventListener('input', () => {
-        if (+durMin.value > +durMax.value) (el === durMin ? durMax : durMin).value = el.value;
-        $('dur-min-val').textContent = durMin.value;
-        $('dur-max-val').textContent = durMax.value;
-    }));
-
-    // --- Єдиний список результатів ---
-
-    async function loadResults(page = 1) {
-        const query = searchInput.value.trim();
-        currentPage = page;
-
-        try {
-            if (query) {
-                await loadFromES(query, page);
-            } else {
-                await loadFromMongo(page);
-            }
-        } catch (e) {
-            console.error('Load error:', e);
-            $('results-info').innerHTML = '';
-            $('results-list').innerHTML = '<p>Помилка завантаження</p>';
-        }
-
-        $('page-info').textContent = `${currentPage} / ${totalPages}`;
-        $('btn-prev').disabled = currentPage <= 1;
-        $('btn-next').disabled = currentPage >= totalPages;
-    }
-
-    async function loadFromES(query, page) {
-        const f = getFilters();
-        if (f.year) f.year = parseInt(f.year);
-        const r = await api.search(query, { ...f, page, page_size: 20 });
-
-        totalPages = Math.max(1, Math.ceil(r.total / r.page_size));
-
-        // Фасети
-        const fc = r.facets || {};
-        const facetRow = (title, o) => Object.keys(o || {}).length
-            ? `<div><b>${title}:</b> ${Object.entries(o).map(([k, v]) => `<span class="topic-tag">${esc(k)} (${esc(v)})</span>`).join('')}</div>`
-            : '';
-        $('facets').innerHTML = facetRow('Теми', fc.topics) + facetRow('Роки', fc.years);
-
-        if (!r.total) {
-            $('results-info').innerHTML = `<p>Нічого не знайдено за запитом «${esc(query)}»</p>`;
-            $('results-list').innerHTML = '';
+        if (h._error) {
+            b.hidden = false; b.className = 'banner bad';
+            b.innerHTML = `<span class="sym">⛔</span><div><b>Бекенд недоступний</b> <span class="small muted">(${esc(errorShort(h._error))} · ${esc(api.base)})</span><ul><li>UI продовжує опитування і відновиться автоматично.</li></ul></div>`;
             return;
         }
-
-        $('results-info').innerHTML = `<p>Знайдено: ${r.total.toLocaleString()} (Elasticsearch)</p>`;
-        $('results-list').innerHTML = r.hits.map(h => {
-            const hs = h.highlights || {};
-            const snippet = (hs.description || hs.transcript || [])[0];
-            return `
-            <div class="episode-item" data-go="episode/${esc(h.episode_id)}">
-                <h3>${hl((hs.title || [])[0] || h.title)}<span class="score">score ${Number(h.score).toFixed(1)}</span></h3>
-                <div class="meta">
-                    ${esc(h.show_title)} | ${esc(h.published)} | ${Math.round(h.duration_sec / 60)} хв
-                    ${tags(h.topics)}
-                </div>
-                ${snippet ? `<p>${hl(snippet)}</p>` : ''}
-            </div>`;
-        }).join('');
-    }
-
-    async function loadFromMongo(page) {
-        const r = await api.listEpisodes({ page, page_size: 20, ...getFilters() });
-
-        totalPages = r.pages || 1;
-        $('facets').innerHTML = '';
-
-        if (!r.items.length) {
-            $('results-info').innerHTML = '';
-            $('results-list').innerHTML = '<p>Епізодів немає</p>';
+        const down = Object.entries(h.components || {}).filter(([, c]) => !c.up).map(([k]) => k);
+        const badFiles = ((h.files || {}).logfile || []).filter(f => !f.ok);
+        if (!down.length && badFiles.length) {
+            b.hidden = false; b.className = 'banner';
+            b.innerHTML = `<span class="sym">⚠</span><div><b>Файл логів недоступний</b> <span class="small muted mono">${esc(badFiles[0].path)}</span><ul><li>${esc(badFiles[0].error || '')}</li><li>Система працює далі: логи йдуть у stdout (docker logs) і буфер UI (вкладка «Логи»); пропущено записів у файл: ${fmt.int(badFiles[0].dropped)}; повтор відкриття кожні 5 с.</li></ul></div>`;
             return;
         }
+        if (!down.length) { b.hidden = true; return; }
+        b.hidden = false;
+        b.className = 'banner' + (down.includes('mongo') || h.overall === 'down' ? ' bad' : '');
+        b.innerHTML = `<span class="sym">⚠</span><div><b>Режим деградації</b> — недоступно: ${down.map(c => esc(COMPONENT_NAMES[c] || c)).join(', ')}<ul>${down.map(c => `<li><b>${esc(COMPONENT_NAMES[c] || c)}:</b> ${esc(effects[c] || 'компонент недоступний')}</li>`).join('')}</ul></div>`;
+    },
 
-        $('results-info').innerHTML = `<p>Всього: ${r.total.toLocaleString()} (MongoDB)</p>`;
-        $('results-list').innerHTML = r.items.map(ep => `
-            <div class="episode-item" data-go="episode/${esc(ep.episode_id)}">
-                <h3>${esc(ep.title)}</h3>
-                <div class="meta">
-                    ${esc(ep.show_title)} | ${esc(ep.published)} | ${Math.round(ep.duration_sec / 60)} хв
-                    ${tags(ep.topics)}
-                    ${ep.guest_names && ep.guest_names.length ? '| Гості: ' + ep.guest_names.map(esc).join(', ') : ''}
-                </div>
-            </div>`).join('');
-    }
+    // ------------------------------------------------ Черга запису по шардах (сповіщення адміну)
+    async pollMongoQueue() {
+        let q;
+        try { q = await api.mongoQueue(); } catch (e) { return; }
+        this.mq = q;
+        this.renderQueueBanner();
+        this.emit('mq', q);
+    },
 
-    // --- Події ---
-    $('btn-search').addEventListener('click', () => loadResults(1));
-    searchInput.addEventListener('keydown', e => { if (e.key === 'Enter') loadResults(1); });
-    // Очистка пошуку — повернення до MongoDB
-    searchInput.addEventListener('input', () => { if (!searchInput.value.trim()) loadResults(1); });
+    renderQueueBanner() {
+        const b = $('queue-banner'), q = this.mq;
+        const over = (q && q.shards || []).filter(s => s.overflow);
+        if (!over.length) { b.hidden = true; b.dataset.key = ''; return; }
+        const key = over.map(s => s.name + s.queue.total).join();
+        if (b.dataset.key === key && !b.hidden) return;  // не перемальовувати під курсором
+        b.dataset.key = key;
+        b.hidden = false;
+        b.innerHTML = `<span class="sym">⛔</span><div style="flex:1"><b>Сповіщення адміністратору: черга запису переповнена</b>
+            <ul>${over.map(s => `<li><span class="mono">${esc(s.name)}</span> недоступна з ${fmt.time(s.overflow_since)}, у черзі
+            <b class="mono">${fmt.int(s.queue.total)}</b> документів (ліміт ${fmt.int(q.max_queue)}). Генератор призупинено (backpressure) — оберіть дію:
+            <div class="row" style="margin-top:6px;gap:6px">
+                <button class="btn sm" data-mq="${esc(s.name)}:clear" title="Документи з черги буде втрачено">🗑 Очистити чергу</button>
+                <button class="btn sm primary" data-mq="${esc(s.name)}:disk" title="Черга → файл на диску; далі документи шарди пишуться туди, дозапис після повернення шарди">💾 Вивантажити на диск</button>
+                <button class="btn sm" data-mq="${esc(s.name)}:redistribute" title="Документи шарди тимчасово пишуться на дві інші шарди (доступні для пошуку), після повернення — переносяться назад">⇄ Перерозподілити на інші шарди</button>
+            </div></li>`).join('')}</ul></div>`;
+    },
 
-    $('btn-prev').addEventListener('click', () => loadResults(currentPage - 1));
-    $('btn-next').addEventListener('click', () => loadResults(currentPage + 1));
-
-    ['filter-topic', 'filter-year', 'dur-min', 'dur-max']
-        .forEach(id => $(id).addEventListener('change', () => loadResults(1)));
-
-    // --- Модальне вікно + hash-роутинг (#episode/ID, #person/ID) ---
-    const modal = $('modal');
-    const show = html => { $('modal-body').innerHTML = html; modal.hidden = false; };
-
-    document.addEventListener('click', e => {
-        const a = e.target.closest('[data-go]');
-        if (a) location.hash = a.dataset.go;
-        else if (e.target === modal || e.target.id === 'modal-close') location.hash = '';
-    });
-
-    async function fill(id, promise, render) {
-        let html;
+    async queueAction(shard, action) {
+        const names = { clear: 'очистити чергу (документи буде втрачено)', disk: 'вивантажити чергу на диск', redistribute: 'перерозподілити документи на інші шарди' };
+        if (!confirm(`Шарда ${shard}: ${names[action]}?`)) return;
         try {
-            const list = await promise;
-            html = list.length ? list.map(render).join('') : '<p class="meta">Немає</p>';
-        } catch (e) {
-            html = '<p class="meta">Недоступно</p>';
-        }
-        const el = $(id);
-        if (el) el.innerHTML = html;
-    }
+            const r = await api.mongoQueueAction(shard, action);
+            toast(`${shard}: ${action === 'clear' ? `видалено ${fmt.int(r.dropped)}` : action === 'disk' ? `на диск ${fmt.int(r.moved_to_disk)}` : 'перерозподіл на ' + (r.redistribute_to || []).join(', ')}`, 'good');
+        } catch (e) { toast('Дія не вдалась: ' + errorShort(e), 'bad'); }
+        $('queue-banner').dataset.key = '';
+        this.mqTask.kick();
+    },
 
-    async function openEpisode(id) {
-        show('<p>Завантаження...</p>');
+    // ------------------------------------------------ Генератор (спільний стан)
+    async pollGenerator() {
         try {
-            const ep = await api.getEpisode(id);
-            const guests = (ep.guest_ids || []).map((gid, i) =>
-                `<span class="link" data-go="person/${esc(gid)}">${esc((ep.guest_names || [])[i] || gid)}</span>`).join(', ');
-            const chapters = (ep.chapters || []).map(c => `<li><b>${fmt(c.start_sec)}</b> ${esc(c.title)}</li>`).join('');
-            const sponsors = (ep.sponsors || []).map(s => esc(s.name) + (s.promo_code ? ` (промокод: ${esc(s.promo_code)})` : '')).join(', ');
-            const r = ep.ratings;
-
-            const parts = ep.transcript ? ep.transcript.split(/\[([^\]]+)\]:/).slice(1) : [];
-            let transcript = '';
-            for (let i = 0; i < parts.length; i += 2) {
-                transcript += `<p><b>${esc(parts[i])}:</b> ${esc((parts[i + 1] || '').trim())}</p>`;
-            }
-
-            show(`
-                <h2>${esc(ep.title)}</h2>
-                <div class="meta">${esc(ep.show_title)} | ${esc(ep.published)} | ${Math.round(ep.duration_sec / 60)} хв</div>
-                <div>${tags(ep.topics)}</div>
-                <p>${esc(ep.description)}</p>
-                ${guests ? `<h4>Гості</h4><p>${guests}</p>` : ''}
-                ${chapters ? `<h4>Розділи</h4><ul class="chapters">${chapters}</ul>` : ''}
-                ${sponsors ? `<h4>Спонсори</h4><p>${sponsors}</p>` : ''}
-                ${r && r.score != null ? `<h4>Рейтинг</h4><p>${esc(r.score)} (${esc(r.count)} оцінок${r.source ? ', ' + esc(r.source) : ''})</p>` : ''}
-                ${transcript ? `<h4>Транскрипт</h4><div class="transcript">${transcript}</div>` : ''}
-                <h4>Інші епізоди з цим гостем</h4><div id="rec-guest"><p class="meta">...</p></div>
-                <h4>Схожі подкасти</h4><div id="rec-topic"><p class="meta">...</p></div>`);
-
-            fill('rec-guest', api.recommendByGuest(ep.episode_id), r =>
-                `<div class="rec-item" data-go="episode/${esc(r.episode_id)}">${esc(r.title)} <span class="meta">${esc(r.show_title)}</span></div>`);
-            fill('rec-topic', api.recommendByTopic(ep.show_id), r =>
-                `<div class="rec-item">${esc(r.show_title)} ${tags(r.common)}</div>`);
+            const g = await api.generatorStatus();
+            this.gen = g;
         } catch (e) {
-            show('<p>Не вдалося завантажити епізод</p>');
+            this.gen = { _error: e };
         }
-    }
+        const el = $('hp-gen'), g = this.gen;
+        el.classList.remove('ok', 'bad', 'warn', 'running');
+        let txt;
+        if (g._error) { txt = 'Генератор ?'; el.classList.add('warn'); }
+        else if (g.running && g.paused_reason) { txt = `Пауза · ${g.speed}/с`; el.classList.add('warn'); }
+        else if (g.running) { txt = `Генератор ${fmt.int(g.speed)}/с`; el.classList.add('running'); }
+        else { txt = 'Генератор зупинено'; }
+        el.querySelector('.txt').textContent = txt;
+        el.title = g.paused_reason ? 'Пауза: ' + g.paused_reason : 'Генератор даних';
+        this.emit('gen', g);
+    },
 
-    async function openPerson(id) {
-        show('<p>Завантаження...</p>');
-        try {
-            const p = await api.getPerson(id);
-            const list = (arr, render) => arr && arr.length ? arr.map(render).join('') : '<p class="meta">Немає</p>';
-            show(`
-                <h2>${esc(p.name)}</h2>
-                <p class="meta">Всього появ: ${esc(p.total_appearances)}</p>
-                <h4>Ведучий подкастів</h4>
-                ${list(p.hosted_shows, s => `<div class="rec-item">${esc(s.show_title || s.title || s.show_id || s)}</div>`)}
-                <h4>Появи як гість</h4>
-                ${list(p.guest_appearances, a => `<div class="rec-item" data-go="episode/${esc(a.episode_id)}">${esc(a.title)} <span class="meta">${esc(a.show_title)} | ${esc(a.published)}</span></div>`)}`);
-        } catch (e) {
-            show('<p>Не вдалося завантажити профіль</p>');
-        }
-    }
+    start() {
+        // Переходи за data-go="catalog/episode/ep_x" з будь-якого місця
+        document.addEventListener('click', e => {
+            const mqb = e.target.closest('[data-mq]');
+            if (mqb) { const [sh, act] = mqb.dataset.mq.split(':'); this.queueAction(sh, act); return; }
+            const pick = e.target.closest('.btn-pick-person');
+            if (pick) { e.stopPropagation(); e.preventDefault(); this.pickPerson(pick.dataset.pid); return; }
+            const a = e.target.closest('[data-go]');
+            if (!a) return;
+            // Вкладені кнопки/поля всередині рядка з data-go мають власну дію
+            const inner = e.target.closest('button, input, select, a[href]');
+            if (inner && inner !== a && a.contains(inner)) return;
+            e.preventDefault();
+            this.go(a.dataset.go);
+        });
+        window.addEventListener('hashchange', () => this.route());
+        Poller.add('health', () => this.pollHealth(), 2000);
+        this.genTask = Poller.add('generator', () => this.pollGenerator(), 1000);
+        this.mqTask = Poller.add('mongo-queue', () => this.pollMongoQueue(), 1000);
+        this.route();
+    },
 
-    function route() {
-        const [kind, id] = decodeURIComponent(location.hash.slice(1)).split('/');
-        if (kind === 'episode' && id) openEpisode(id);
-        else if (kind === 'person' && id) openPerson(id);
-        else modal.hidden = true;
-    }
-    window.addEventListener('hashchange', route);
+    /** Кнопка «Обрати» — вставляє person_id у перше порожнє поле найкоротшого шляху. */
+    pickPerson(pid) {
+        const f1 = $('path-person1'), f2 = $('path-person2');
+        if (!f1.value.trim()) f1.value = pid;
+        else if (!f2.value.trim()) f2.value = pid;
+        else if (f1.value.trim() !== pid && f2.value.trim() !== pid) { f1.value = f2.value; f2.value = pid; }
+        toast(`Обрано ${pid} для найкоротшого шляху`);
+        if (this.currentTab !== 'graph') this.go('graph');
+        setTimeout(() => {
+            const target = f2.value.trim() === pid ? f2 : f1;
+            target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            target.classList.remove('flash'); void target.offsetWidth; target.classList.add('flash');
+            if (f1.value.trim() && f2.value.trim()) $('btn-shortest-path').focus();
+        }, 60);
+    },
+};
 
-    // =======================================================================
-    // Гості (Neo4j)
-    // =======================================================================
-
-    // Пошук гостя по імені
-    const guestInput = $('guest-search');
-
-    async function searchGuests() {
-        const name = guestInput.value.trim();
-        if (!name) return;
-        try {
-            const list = await api.searchPersons(name);
-            $('guest-results').innerHTML = list.length
-                ? `<p>Знайдено: ${list.length}</p>` + list.map(p => `
-                    <div class="episode-item" data-go="person/${esc(p.person_id)}">
-                        <h3>${esc(p.name)}</h3>
-                        <div class="meta">${esc(p.episodes)} епізодів | ${esc(p.shows)} шоу | <code>${esc(p.person_id)}</code></div>
-                    </div>`).join('')
-                : '<p>Нікого не знайдено</p>';
-        } catch (e) {
-            $('guest-results').innerHTML = '<p>Помилка пошуку</p>';
-        }
-    }
-
-    $('btn-guest-search').addEventListener('click', searchGuests);
-    guestInput.addEventListener('keydown', e => { if (e.key === 'Enter') searchGuests(); });
-
-    // Топ гостей
-    $('btn-top-guests').addEventListener('click', async () => {
-        $('top-guests-results').innerHTML = '<p class="meta">Завантаження...</p>';
-        try {
-            const list = await api.topGuests(20);
-            $('top-guests-results').innerHTML = list.length
-                ? `<table class="data-table"><thead><tr><th>Гість</th><th>Шоу</th><th>Епізодів</th><th>Приклади шоу</th></tr></thead><tbody>`
-                  + list.map(g => `<tr data-go="person/${esc(g.person_id)}">
-                        <td>${esc(g.name)}</td><td>${esc(g.shows_count)}</td><td>${esc(g.episodes_count)}</td>
-                        <td>${(g.show_names || []).map(esc).join(', ')}</td></tr>`).join('')
-                  + '</tbody></table>'
-                : '<p>Немає даних</p>';
-        } catch (e) {
-            $('top-guests-results').innerHTML = '<p>Помилка</p>';
-        }
-    });
-
-    // Найкоротший шлях між гостями
-    $('btn-shortest-path').addEventListener('click', async () => {
-        const p1 = $('path-person1').value.trim();
-        const p2 = $('path-person2').value.trim();
-        if (!p1 || !p2) return;
-        $('path-results').innerHTML = '<p class="meta">Шукаю шлях...</p>';
-        try {
-            const r = await api.shortestPath(p1, p2);
-            if (r.path_length < 0 || !r.path_nodes.length) {
-                $('path-results').innerHTML = '<p>Шлях не знайдено</p>';
-                return;
-            }
-            const icons = { person: '👤', episode: '🎙', show: '📻' };
-            $('path-results').innerHTML = `<p>Довжина шляху: ${r.path_length}</p>
-                <div class="path-chain">${r.path_nodes.map(n => {
-                    const icon = icons[n.type] || '';
-                    const go = n.type === 'person' ? `person/${n.id}` : n.type === 'episode' ? `episode/${n.id}` : '';
-                    return `<span class="path-node${go ? ' link' : ''}" ${go ? `data-go="${esc(go)}"` : ''}>${icon} ${esc(n.label)} <code>${esc(n.type)}</code></span>`;
-                }).join(' → ')}</div>`;
-        } catch (e) {
-            $('path-results').innerHTML = '<p>Помилка</p>';
-        }
-    });
-
-    // =======================================================================
-    // Шоу (Neo4j)
-    // =======================================================================
-
-    // Список шоу
-    async function loadShows() {
-        const topic = $('show-topic-filter').value || undefined;
-        $('shows-list').innerHTML = '<p class="meta">Завантаження...</p>';
-        try {
-            const list = await api.listShows(topic);
-            $('shows-list').innerHTML = list.length
-                ? `<table class="data-table"><thead><tr><th>Шоу</th><th>Теми</th><th>Епізодів</th><th>Гостей</th><th>ID</th></tr></thead><tbody>`
-                  + list.map(s => `<tr>
-                        <td><b>${esc(s.show_title)}</b></td><td>${tags(s.topics)}</td>
-                        <td>${esc(s.episode_count)}</td><td>${esc(s.guest_count)}</td>
-                        <td><code>${esc(s.show_id)}</code></td></tr>`).join('')
-                  + '</tbody></table>'
-                : '<p>Немає шоу</p>';
-        } catch (e) {
-            $('shows-list').innerHTML = '<p>Помилка</p>';
-        }
-    }
-
-    $('btn-load-shows').addEventListener('click', loadShows);
-
-    // Спільні гості між двома шоу
-    $('btn-common-guests').addEventListener('click', async () => {
-        const s1 = $('common-show1').value.trim();
-        const s2 = $('common-show2').value.trim();
-        if (!s1 || !s2) return;
-        $('common-guests-results').innerHTML = '<p class="meta">Шукаю спільних гостей...</p>';
-        try {
-            const list = await api.commonGuests(s1, s2);
-            if (!list.length) {
-                $('common-guests-results').innerHTML = '<p>Спільних гостей не знайдено</p>';
-                return;
-            }
-            $('common-guests-results').innerHTML = `<p>Знайдено: ${list.length} спільних гостей</p>`
-                + `<table class="data-table"><thead><tr><th>Гість</th><th>Епізоди шоу 1</th><th>Епізоди шоу 2</th></tr></thead><tbody>`
-                + list.map(g => `<tr data-go="person/${esc(g.person_id)}">
-                    <td>${esc(g.name)}</td>
-                    <td>${(g.show1_episodes || []).map(esc).join(', ') || '—'}</td>
-                    <td>${(g.show2_episodes || []).map(esc).join(', ') || '—'}</td></tr>`).join('')
-                + '</tbody></table>';
-        } catch (e) {
-            $('common-guests-results').innerHTML = '<p>Помилка</p>';
-        }
-    });
-
-    // Початкове завантаження
-    loadResults(1);
-    route();
-});
+/** Кнопка «Обрати» (HTML-рядок) — використовують вкладки Граф і Каталог. */
+const pickBtn = pid => `<button class="btn xs btn-pick-person" data-pid="${esc(pid)}" title="Обрати для найкоротшого шляху">Обрати</button>`;

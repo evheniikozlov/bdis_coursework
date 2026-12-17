@@ -1,29 +1,27 @@
 """Тести MongoDB — реалізує Женя.
 
 Тести працюють з реальною MongoDB через motor.
-Потрібен запущений mongod на localhost:27017
-(або mongos через docker compose).
+Потрібен mongos (docker compose, localhost:27017) або standalone mongod.
+Використовується тестова база "podcasts_test": на шардованому кластері сервіс
+сам шардує podcasts_test.episodes по {show_id: "hashed"} і створює індекси
+(MongoService.ensure_schema), тож тести перевіряють ту саму схему, що й прод.
 """
 
 from __future__ import annotations
 
-import asyncio
-import os
-
 import pytest
 import pytest_asyncio
 
-# Перевірка доступності MongoDB (ping + auth через реальну операцію)
-try:
-    from motor.motor_asyncio import AsyncIOMotorClient
+MONGO_URI = "mongodb://localhost:27017"
+TEST_DB = "podcasts_test"
 
-    _client = AsyncIOMotorClient("mongodb://localhost:27017", serverSelectionTimeoutMS=2000)
-    _db = _client["podcasts_test_probe"]
-    # ping проходить без auth, тому перевіряємо реальну операцію
-    asyncio.get_event_loop().run_until_complete(
-        _db.probe.insert_one({"_probe": True})
-    )
-    asyncio.get_event_loop().run_until_complete(_db.probe.drop())
+# Перевірка доступності MongoDB (ping + реальна операція запису)
+try:
+    from pymongo import MongoClient
+
+    _client = MongoClient(MONGO_URI, serverSelectionTimeoutMS=2000)
+    _client["podcasts_test_probe"].probe.insert_one({"_probe": True})
+    _client.drop_database("podcasts_test_probe")
     _client.close()
     MONGO_AVAILABLE = True
 except Exception:
@@ -34,36 +32,19 @@ pytestmark = [
     pytest.mark.skipif(not MONGO_AVAILABLE, reason="MongoDB not available on localhost:27017"),
 ]
 
-# Перевизначаємо налаштування для тестів
-os.environ["MONGO_URI"] = "mongodb://localhost:27017"
-os.environ["MONGO_DB"] = "podcasts_test"
-
 
 @pytest_asyncio.fixture
 async def mongo_service():
-    """Створює MongoService з тестовою базою та чистить після тесту."""
+    """MongoService на тестовій базі; колекція чиститься до і після тесту."""
     from app.services.mongodb_service import MongoService
 
-    svc = MongoService()
-    # Підмінюємо базу на тестову
+    svc = MongoService(uri=MONGO_URI, db_name=TEST_DB)
     await svc.startup()
-    # Перевизначаємо на тестову БД
-    svc._db = svc._client["podcasts_test"]
-    svc._collection = svc._db.episodes
-    # Створюємо індекси в тестовій БД
-    await svc._collection.create_index("episode_id", unique=True)
-    await svc._collection.create_index("show_id")
-    await svc._collection.create_index("topics")
-    await svc._collection.create_index("year")
-    await svc._collection.create_index("duration_sec")
-    await svc._collection.create_index("published")
-
-    # Очищаємо колекцію перед тестом
+    assert await svc.ensure_schema() is True
     await svc._collection.delete_many({})
 
     yield svc
 
-    # Очищаємо після тесту
     await svc._collection.delete_many({})
     await svc.shutdown()
 
@@ -179,6 +160,32 @@ class TestBulkInsert:
         count = await mongo_service.bulk_insert_episodes([])
         assert count == 0
 
+    async def test_bulk_insert_partial_duplicates(self, mongo_service, sample_episodes):
+        await mongo_service.bulk_insert_episodes(sample_episodes[:3])
+        # Батч з 3 дублікатів + 2 нових: вставляються лише нові
+        count = await mongo_service.bulk_insert_episodes(sample_episodes)
+        assert count == 2
+        assert await mongo_service.count_exact() == 5
+
+    async def test_bulk_insert_does_not_mutate_input(self, mongo_service, sample_episodes):
+        await mongo_service.bulk_insert_episodes(sample_episodes)
+        # insert_many додає _id у документи — сервіс вставляє копії
+        assert all("_id" not in ep for ep in sample_episodes)
+
+    async def test_bulk_insert_non_duplicate_error_propagates(self, mongo_service, sample_episodes):
+        """Помилки, що не є дублікатами (тут — порушення валідатора), пробрасуються."""
+        from pymongo.errors import BulkWriteError
+
+        await mongo_service._db.command(
+            "collMod", "episodes", validator={"year": {"$type": "int"}}, validationAction="error"
+        )
+        try:
+            bad = [dict(sample_episodes[0], episode_id="ep_bad", year="not-a-year")]
+            with pytest.raises(BulkWriteError):
+                await mongo_service.bulk_insert_episodes(bad + sample_episodes[1:2])
+        finally:
+            await mongo_service._db.command("collMod", "episodes", validator={}, validationLevel="off")
+
 
 # ---------------------------------------------------------------------------
 # Фільтрація (list_episodes)
@@ -256,6 +263,7 @@ class TestAggregations:
         assert await mongo_service.total_count() == 0
         await mongo_service.bulk_insert_episodes(sample_episodes)
         assert await mongo_service.total_count() == 5
+        assert await mongo_service.count_exact() == 5
 
 
 # ---------------------------------------------------------------------------
@@ -284,3 +292,88 @@ class TestGetShow:
         # Перевіряємо що відсортовані по published desc
         dates = [e["published"] for e in show.recent_episodes]
         assert dates == sorted(dates, reverse=True)
+
+
+# ---------------------------------------------------------------------------
+# Розширення: get_many, iter_all, fallback_search, ping, drop_all
+# ---------------------------------------------------------------------------
+
+
+class TestExtensions:
+    async def test_get_many_preserves_order(self, mongo_service, sample_episodes):
+        await mongo_service.bulk_insert_episodes(sample_episodes)
+        docs = await mongo_service.get_many(["ep_bulk_003", "ep_missing", "ep_bulk_000"])
+        assert [d["episode_id"] for d in docs] == ["ep_bulk_003", "ep_bulk_000"]
+        assert all("_id" not in d for d in docs)
+
+    async def test_get_many_empty(self, mongo_service):
+        assert await mongo_service.get_many([]) == []
+
+    async def test_iter_all(self, mongo_service, sample_episodes):
+        await mongo_service.bulk_insert_episodes(sample_episodes)
+        batches = [b async for b in mongo_service.iter_all(batch_size=2)]
+        assert [len(b) for b in batches] == [2, 2, 1]
+        ids = {d["episode_id"] for b in batches for d in b}
+        assert ids == {e["episode_id"] for e in sample_episodes}
+        assert all("_id" not in d for b in batches for d in b)
+
+    async def test_fallback_search(self, mongo_service, sample_episode):
+        from app.models.episode import EpisodeCreate
+        from app.models.search import SearchRequest
+
+        await mongo_service.create_episode(EpisodeCreate(**sample_episode))
+        # $text по текстовому індексу: регістронезалежно, стемінг, спецсимволи не ламають запит
+        res = await mongo_service.fallback_search(SearchRequest(query="machine LEARNING"))
+        assert res.total == 1
+        assert res.source == "mongo-fallback"
+        assert res.degraded is True
+        assert res.hits[0].episode_id == "ep_test_001"
+        assert "<em>Machine</em> <em>Learning</em>" in res.hits[0].highlights["title"][0]
+        assert res.hits[0].score > 1  # наближена релевантність: збіги в title
+        assert res.total_capped is False
+        res = await mongo_service.fallback_search(SearchRequest(query="learning."))  # пунктуація ігнорується
+        assert res.total == 1 and "title" in res.hits[0].highlights
+        res = await mongo_service.fallback_search(SearchRequest(query=".*"))
+        assert res.total == 0
+
+    async def test_fallback_search_pagination_lower_bound(self, mongo_service, sample_episode):
+        """Без count: total = скільки побачили (+1, якщо є наступна сторінка), total_capped = «N+»."""
+        from app.models.episode import EpisodeCreate
+        from app.models.search import SearchRequest
+
+        for i in range(5):
+            await mongo_service.create_episode(EpisodeCreate(**dict(sample_episode, episode_id=f"ep_pg_{i}")))
+        res = await mongo_service.fallback_search(SearchRequest(query="machine", page=1, page_size=2))
+        assert len(res.hits) == 2 and res.total == 3 and res.total_capped is True
+        res = await mongo_service.fallback_search(SearchRequest(query="machine", page=3, page_size=2))
+        assert len(res.hits) == 1 and res.total == 5 and res.total_capped is False
+
+    async def test_fallback_search_cyrillic(self, mongo_service, sample_episode):
+        from app.models.episode import EpisodeCreate
+        from app.models.search import SearchRequest
+
+        ep = dict(sample_episode, title="Машинне навчання для всіх")
+        await mongo_service.create_episode(EpisodeCreate(**ep))
+        res = await mongo_service.fallback_search(SearchRequest(query="МАШИННЕ"))
+        assert res.total == 1
+
+    async def test_ping(self, mongo_service):
+        ms = await mongo_service.ping()
+        assert 0 <= ms < 5000
+
+    async def test_drop_all_keeps_schema(self, mongo_service, sample_episodes):
+        await mongo_service.bulk_insert_episodes(sample_episodes)
+        await mongo_service.drop_all()
+        assert await mongo_service.count_exact() == 0
+        names = {i["name"] async for i in mongo_service._collection.list_indexes()}
+        assert {"show_id_1_episode_id_1", "episode_id_1", "topics_1"} <= names
+        # Після drop_all вставка та ідемпотентність працюють як раніше
+        assert await mongo_service.bulk_insert_episodes(sample_episodes) == 5
+        assert await mongo_service.bulk_insert_episodes(sample_episodes) == 0
+
+    async def test_update_and_delete_targeted(self, mongo_service, sample_episodes):
+        await mongo_service.bulk_insert_episodes(sample_episodes)
+        updated = await mongo_service.update_episode("ep_bulk_001", {"_id": "x", "title": "New"})
+        assert updated is not None and updated.title == "New"
+        assert await mongo_service.delete_episode("ep_bulk_001") is True
+        assert await mongo_service.count_exact() == 4

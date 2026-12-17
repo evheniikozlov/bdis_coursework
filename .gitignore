@@ -1,9 +1,13 @@
 # Generated data
 *.jsonl
 *.csv
+# ...але результати вимірів для звіту зберігаємо (з них будуються графіки і числа звіту)
+!report/data/*.csv
 
-# Logs
+# Logs і черги, вивантажені на диск
 *.log
+*.log.*
+spool/
 
 # Python
 __pycache__/
@@ -27,3 +31,11 @@ venv/
 # OS
 .DS_Store
 Thumbs.db
+
+# scripts/migrate.py copy --resume
+.migrate_checkpoint.json
+
+# Локальні матеріали, які не публікуються: інструкції асистента, матеріали викладача
+CLAUDE.md
+requirements/
+docs/ЗАХИСТ.md

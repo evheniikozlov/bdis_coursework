@@ -1,0 +1,23 @@
+{
+  "speed": 300,
+  "shard": "shard3",
+  "events": {
+    "down": 16.4,
+    "up": 56.5
+  },
+  "rps_before": {
+    "shard1": 101.3,
+    "shard2": 86.4,
+    "shard3": 109.3
+  },
+  "rps_during": {
+    "shard1": 99.7,
+    "shard2": 83.9
+  },
+  "queue_max": 3740,
+  "drain_s": 4.5,
+  "mongo_delta": 23700,
+  "mongo": 2395300,
+  "elastic": 2395300,
+  "neo4j": 2395300
+}

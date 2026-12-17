@@ -6,59 +6,40 @@
 
 from __future__ import annotations
 
-import asyncio
-import os
-
 import pytest
 import pytest_asyncio
 
-# Перевірка доступності Redis
-try:
-    import redis.asyncio as aioredis
+# Перевірка доступності Redis (швидкий TCP-конект, без event loop на рівні модуля)
+import socket
 
-    _r = aioredis.from_url("redis://localhost:6379/15", decode_responses=True)
-    asyncio.get_event_loop().run_until_complete(_r.ping())
-    asyncio.get_event_loop().run_until_complete(_r.close())
-    REDIS_AVAILABLE = True
-except Exception:
+try:
+    with socket.create_connection(("localhost", 6379), timeout=0.5):
+        REDIS_AVAILABLE = True
+except OSError:
     REDIS_AVAILABLE = False
 
-pytestmark = [
-    pytest.mark.asyncio,
-    pytest.mark.skipif(not REDIS_AVAILABLE, reason="Redis not available on localhost:6379"),
-]
-
-# Використовуємо DB 15 для тестів (ізольована від основних даних)
-os.environ["REDIS_URL"] = "redis://localhost:6379/15"
+requires_redis = pytest.mark.skipif(not REDIS_AVAILABLE, reason="Redis not available on localhost:6379")
 
 
 @pytest_asyncio.fixture
 async def redis_service():
-    """Створює RedisService та очищає тестову БД."""
+    """RedisService, підключений до тестової БД 15 (ізольована від основних даних)."""
     from app.services.redis_service import RedisService
 
     svc = RedisService()
     await svc.startup()
-
-    # Перепідключаємо до тестової БД (db 15)
     import redis.asyncio as aioredis
-    await svc._redis.close()
-    svc._redis = aioredis.from_url(
-        "redis://localhost:6379/15", decode_responses=True
-    )
 
-    # Очищаємо тестову БД
+    await svc._redis.aclose()
+    svc._redis = aioredis.from_url("redis://localhost:6379/15", decode_responses=True)
     await svc._redis.flushdb()
-
     yield svc
-
-    # Очищаємо після тесту
     await svc._redis.flushdb()
     await svc.shutdown()
 
 
 # ---------------------------------------------------------------------------
-# normalize_query
+# normalize_query (чиста функція — Redis не потрібен)
 # ---------------------------------------------------------------------------
 
 
@@ -79,7 +60,8 @@ class TestNormalizeQuery:
         from app.services.redis_service import RedisService
 
         svc = RedisService()
-        assert svc.normalize_query("Machine LEARNING Deep") == "deep learning machine"
+        # стемер: learning → learn, machine → machin
+        assert svc.normalize_query("Machine LEARNING Deep") == "deep learn machin"
 
     def test_single_word(self):
         from app.services.redis_service import RedisService
@@ -93,12 +75,19 @@ class TestNormalizeQuery:
         svc = RedisService()
         assert svc.normalize_query("  hello   world  ") == "hello world"
 
+    def test_ukrainian_word_forms(self):
+        from app.services.redis_service import RedisService
+
+        svc = RedisService()
+        assert svc.normalize_query("Машинне навчання") == svc.normalize_query("навчання машинного")
+
 
 # ---------------------------------------------------------------------------
 # Cache get/set
 # ---------------------------------------------------------------------------
 
 
+@requires_redis
 class TestCache:
     async def test_set_and_get(self, redis_service):
         data = {"hits": [{"title": "Episode 1"}], "total": 1}
@@ -139,6 +128,7 @@ class TestCache:
 # ---------------------------------------------------------------------------
 
 
+@requires_redis
 class TestInvalidate:
     async def test_invalidate_by_pattern(self, redis_service):
         await redis_service.set_cached("ml topic search", {"r": 1})
@@ -164,6 +154,7 @@ class TestInvalidate:
 # ---------------------------------------------------------------------------
 
 
+@requires_redis
 class TestStats:
     async def test_incr_stat(self, redis_service):
         val = await redis_service.incr_stat("total_queries")
@@ -197,6 +188,7 @@ class TestStats:
 # ---------------------------------------------------------------------------
 
 
+@requires_redis
 class TestGeneratorSpeed:
     async def test_default_speed(self, redis_service):
         speed = await redis_service.get_generator_speed()
@@ -212,3 +204,73 @@ class TestGeneratorSpeed:
         await redis_service.set_generator_speed(50)
         speed = await redis_service.get_generator_speed()
         assert speed == 50
+
+
+# ---------------------------------------------------------------------------
+# Епоха кешу, історія запитів, outbox, JSON-стан
+# ---------------------------------------------------------------------------
+
+
+@requires_redis
+class TestExtensions:
+    async def test_ping(self, redis_service):
+        assert await redis_service.ping() >= 0
+
+    async def test_epoch(self, redis_service):
+        assert await redis_service.get_epoch() == 0
+        assert await redis_service.bump_epoch() == 1
+        assert await redis_service.bump_epoch() == 2
+        assert await redis_service.get_epoch() == 2
+
+    async def test_json_ttl_and_keys_count(self, redis_service):
+        await redis_service.set_json("search:v1:a|||||1|20", {"total": 1}, ttl=60)
+        await redis_service.set_json("search:v1:b|||||1|20", {"total": 2}, ttl=60)
+        await redis_service.set_json("loader:offset", 5)
+        assert await redis_service.get_json("search:v1:a|||||1|20") == {"total": 1}
+        assert await redis_service.get_json("loader:offset") == 5
+        assert await redis_service.cache_keys_count() == 2
+        assert await redis_service.invalidate("") == 2
+        assert await redis_service.get_json("loader:offset") == 5  # стан не чіпаємо
+
+    async def test_recent_queries_by_origin(self, redis_service):
+        await redis_service.push_recent_query({"query": "u1", "origin": "user", "ts": 1})
+        await redis_service.push_recent_query({"query": "s1", "origin": "shadow", "ts": 2})
+        await redis_service.push_recent_query({"query": "u2", "origin": "user", "ts": 3})
+        assert [x["query"] for x in await redis_service.get_recent_queries(10)] == ["u2", "u1"]
+        assert [x["query"] for x in await redis_service.get_recent_queries(10, origin="shadow")] == ["s1"]
+        assert [x["query"] for x in await redis_service.get_recent_queries(10, origin="all")] == ["u2", "s1", "u1"]
+
+    async def test_outbox_fifo(self, redis_service):
+        assert await redis_service.outbox_push("elastic", ["a", "b", "c"]) == 3
+        assert await redis_service.outbox_size("elastic") == 3
+        assert await redis_service.outbox_pop("elastic", 2) == ["a", "b"]
+        assert await redis_service.outbox_pop("elastic", 5) == ["c"]
+        assert await redis_service.outbox_pop("elastic", 5) == []
+
+    async def test_incr_stats_pipeline(self, redis_service):
+        await redis_service.incr_stats({"total_queries": 2, "cache_hits": 1})
+        stats = await redis_service.get_stats()
+        assert stats.total_queries == 2 and stats.cache_hits == 1
+
+
+async def test_unreachable_redis_raises_fast_and_breaker_opens():
+    """Redis недоступний → ConnectionError швидко (без зависання), далі — breaker."""
+    import time
+
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    from app.services.redis_service import RedisService
+
+    svc = RedisService()
+    await svc.startup()
+    import redis.asyncio as aioredis
+
+    await svc._redis.aclose()
+    svc._redis = aioredis.from_url("redis://127.0.0.1:1/0", decode_responses=True, socket_connect_timeout=0.5)
+    t0 = time.perf_counter()
+    with pytest.raises(RedisConnectionError):
+        await svc.get_epoch()
+    with pytest.raises(RedisConnectionError):
+        await svc.get_epoch()  # breaker відкритий — навіть не пробує
+    assert time.perf_counter() - t0 < 3
+    await svc.shutdown()

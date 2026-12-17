@@ -1,159 +1,196 @@
+# =============================================================================
+# BDIS Podcasts — polyglot persistence стек.
+#
+# MongoDB: шардований + реплікований кластер "4 сервери, кільце 3×3".
+#   Кожен контейнер mongo-node-X імітує фізичний сервер і запускає КІЛЬКА mongod
+#   (docker/mongo/node-entrypoint.sh). Зупинка контейнера = сервер втратив живлення.
+#
+#   сервер        shard1RS   shard2RS   shard3RS   configRS
+#   mongo-node-a  :27101     :27102     :27103     -          ("backup"-сервер: secondary кожної шарди)
+#   mongo-node-b  :27101 P   :27102     -          :27019
+#   mongo-node-c  -          :27102 P   :27103     :27019
+#   mongo-node-d  :27101     -          :27103 P   :27019
+#   (P — бажаний PRIMARY, priority 2)
+#
+#   Втрата будь-якого ОДНОГО сервера залишає кожному RS більшість 2/3 →
+#   кластер повністю доступний для запису.
+#   Роутери: mongos-1 (localhost:27017), mongos-2 (localhost:27027).
+# =============================================================================
+
+x-mongo-node: &mongo-node
+  image: mongo:7
+  entrypoint: ["bash", "/scripts/node-entrypoint.sh"]
+  stop_grace_period: 30s
+  mem_limit: 2g
+  # Самовідновлення після OOM-kill ядром (3 mongod на «сервер» під 2 ГБ; виміряно: node-a вбито OOM при
+  # 2,2 млн документів і пікових запитах). Ручні `docker stop` / `docker kill` (демо і тести відмов)
+  # Docker вважає свідомою зупинкою — такий контейнер НЕ перезапускається (перевірено).
+  restart: unless-stopped
+  networks:
+    - bdis_net
+  healthcheck:
+    test: ["CMD", "mongosh", "--quiet", "--nodb", "/scripts/healthcheck.js"]
+    interval: 10s
+    timeout: 10s
+    retries: 30
+    start_period: 10s
+
+x-mongos: &mongos
+  image: mongo:7
+  entrypoint: ["bash", "/scripts/mongos-entrypoint.sh"]
+  environment:
+    MONGOS_CONFIGDB: configRS/mongo-node-b:27019,mongo-node-c:27019,mongo-node-d:27019
+  volumes:
+    - ./docker/mongo:/scripts:ro
+  stop_grace_period: 10s
+  restart: unless-stopped
+  mem_limit: 512m
+  depends_on:
+    mongo-node-b:
+      condition: service_started
+    mongo-node-c:
+      condition: service_started
+    mongo-node-d:
+      condition: service_started
+  networks:
+    - bdis_net
+  healthcheck:
+    test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand({ping: 1}).ok"]
+    interval: 10s
+    timeout: 10s
+    retries: 30
+    start_period: 20s
+
 services:
-  # ----- MongoDB Sharded Cluster (3 shards) -----
-  mongo-configsvr:
-    image: mongo:7
-    container_name: bdis_mongo_configsvr
-    hostname: mongo-configsvr
-    command: mongod --configsvr --replSet configRS --port 27019 --bind_ip_all
+  # ----- MongoDB: 4 "сервери" -----
+  mongo-node-a:
+    <<: *mongo-node
+    container_name: bdis_mongo_node_a
+    hostname: mongo-node-a
+    environment:
+      MONGO_ROLES: shard1RS:27101,shard2RS:27102,shard3RS:27103
     volumes:
-      - mongo_configsvr_data:/data/configdb
-    networks:
-      - bdis_net
+      - ./docker/mongo:/scripts:ro
+      - mongo_node_a_data:/data/db
 
-  mongo-shard1:
-    image: mongo:7
-    container_name: bdis_mongo_shard1
-    hostname: mongo-shard1
-    command: mongod --shardsvr --replSet shard1RS --port 27018 --bind_ip_all
+  mongo-node-b:
+    <<: *mongo-node
+    container_name: bdis_mongo_node_b
+    hostname: mongo-node-b
+    environment:
+      MONGO_ROLES: shard1RS:27101,shard2RS:27102,configRS:27019
     volumes:
-      - mongo_shard1_data:/data/db
-    networks:
-      - bdis_net
+      - ./docker/mongo:/scripts:ro
+      - mongo_node_b_data:/data/db
 
-  mongo-shard2:
-    image: mongo:7
-    container_name: bdis_mongo_shard2
-    hostname: mongo-shard2
-    command: mongod --shardsvr --replSet shard2RS --port 27018 --bind_ip_all
+  mongo-node-c:
+    <<: *mongo-node
+    container_name: bdis_mongo_node_c
+    hostname: mongo-node-c
+    environment:
+      MONGO_ROLES: shard2RS:27102,shard3RS:27103,configRS:27019
     volumes:
-      - mongo_shard2_data:/data/db
-    networks:
-      - bdis_net
+      - ./docker/mongo:/scripts:ro
+      - mongo_node_c_data:/data/db
 
-  mongo-shard3:
-    image: mongo:7
-    container_name: bdis_mongo_shard3
-    hostname: mongo-shard3
-    command: mongod --shardsvr --replSet shard3RS --port 27018 --bind_ip_all
+  mongo-node-d:
+    <<: *mongo-node
+    container_name: bdis_mongo_node_d
+    hostname: mongo-node-d
+    environment:
+      MONGO_ROLES: shard1RS:27101,shard3RS:27103,configRS:27019
     volumes:
-      - mongo_shard3_data:/data/db
-    networks:
-      - bdis_net
+      - ./docker/mongo:/scripts:ro
+      - mongo_node_d_data:/data/db
 
+  # ----- MongoDB: роутери -----
+  mongos-1:
+    <<: *mongos
+    container_name: bdis_mongos_1
+    hostname: mongos-1
+    ports:
+      - "27017:27017"
+
+  mongos-2:
+    <<: *mongos
+    container_name: bdis_mongos_2
+    hostname: mongos-2
+    ports:
+      - "27027:27017"
+
+  # ----- MongoDB: одноразова ідемпотентна ініціалізація -----
+  # Повторний запуск: docker compose run --rm mongo-init
   mongo-init:
     image: mongo:7
     container_name: bdis_mongo_init
-    depends_on:
-      - mongo-configsvr
-      - mongo-shard1
-      - mongo-shard2
-      - mongo-shard3
-    networks:
-      - bdis_net
     restart: "no"
-    entrypoint: ["bash", "-c"]
-    command:
-      - |
-        # Wait until mongod instances are reachable
-        echo "Waiting for MongoDB nodes..."
-        for host_port in mongo-configsvr:27019 mongo-shard1:27018 mongo-shard2:27018 mongo-shard3:27018; do
-          until mongosh --host $${host_port%%:*} --port $${host_port##*:} --eval 'db.runCommand({ping:1})' --quiet 2>/dev/null; do
-            echo "  waiting for $$host_port..."
-            sleep 2
-          done
-          echo "  $$host_port is up"
-        done
-
-        echo "=== Initializing config server replica set ==="
-        mongosh --host mongo-configsvr --port 27019 --eval '
-          try { rs.status(); print("configRS already initialized"); }
-          catch(e) { rs.initiate({_id:"configRS",configsvr:true,members:[{_id:0,host:"mongo-configsvr:27019"}]}); }
-        '
-
-        echo "=== Initializing shard1 ==="
-        mongosh --host mongo-shard1 --port 27018 --eval '
-          try { rs.status(); print("shard1RS already initialized"); }
-          catch(e) { rs.initiate({_id:"shard1RS",members:[{_id:0,host:"mongo-shard1:27018"}]}); }
-        '
-
-        echo "=== Initializing shard2 ==="
-        mongosh --host mongo-shard2 --port 27018 --eval '
-          try { rs.status(); print("shard2RS already initialized"); }
-          catch(e) { rs.initiate({_id:"shard2RS",members:[{_id:0,host:"mongo-shard2:27018"}]}); }
-        '
-
-        echo "=== Initializing shard3 ==="
-        mongosh --host mongo-shard3 --port 27018 --eval '
-          try { rs.status(); print("shard3RS already initialized"); }
-          catch(e) { rs.initiate({_id:"shard3RS",members:[{_id:0,host:"mongo-shard3:27018"}]}); }
-        '
-
-        echo "Waiting for primaries to be elected..."
-        sleep 5
-
-        echo "=== Init complete ==="
-
-  mongos:
-    image: mongo:7
-    container_name: bdis_mongos
-    hostname: mongos
-    command: mongos --configdb configRS/mongo-configsvr:27019 --port 27017 --bind_ip_all
-    ports:
-      - "27017:27017"
+    entrypoint: ["bash", "/scripts/init-cluster.sh"]
+    environment:
+      MONGO_DB: ${MONGO_DB:-podcasts}
+      MONGOS_HOSTS: mongos-1:27017,mongos-2:27017
+    volumes:
+      - ./docker/mongo:/scripts:ro
     depends_on:
-      mongo-init:
-        condition: service_completed_successfully
+      mongo-node-a:
+        condition: service_healthy
+      mongo-node-b:
+        condition: service_healthy
+      mongo-node-c:
+        condition: service_healthy
+      mongo-node-d:
+        condition: service_healthy
+      mongos-1:
+        condition: service_started
+      mongos-2:
+        condition: service_started
     networks:
       - bdis_net
-
-  mongo-shard-init:
-    image: mongo:7
-    container_name: bdis_mongo_shard_init
-    depends_on:
-      - mongos
-    networks:
-      - bdis_net
-    restart: "no"
-    entrypoint: ["bash", "-c"]
-    command:
-      - |
-        echo "Waiting for mongos..."
-        until mongosh --host mongos --port 27017 --eval 'db.runCommand({ping:1})' --quiet 2>/dev/null; do
-          sleep 2
-          echo "  still waiting for mongos..."
-        done
-
-        echo "=== Adding shards to mongos ==="
-        mongosh --host mongos --port 27017 --eval '
-          sh.addShard("shard1RS/mongo-shard1:27018");
-          sh.addShard("shard2RS/mongo-shard2:27018");
-          sh.addShard("shard3RS/mongo-shard3:27018");
-          sh.status();
-        '
-
-        echo "=== Sharded cluster ready ==="
 
   # ----- Elasticsearch -----
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:8.12.0
     container_name: bdis_elasticsearch
+    restart: unless-stopped  # самовідновлення після збою/OOM; ручний stop/kill не перезапускається
     environment:
       - discovery.type=single-node
       - xpack.security.enabled=false
-      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
+      # Heap 768m + решта ліміту контейнера — під page cache Lucene (злиття сегментів
+      # великих транскриптів інакше читають з диску)
+      - "ES_JAVA_OPTS=-Xms768m -Xmx768m"
+    mem_limit: 2560m
+    # Без swap для JVM: під тиском пам'яті хоста ядро вивантажувало ~670 МБ купи ES у swap, і кожен GC
+    # читав її з диска (пошук — секунди). memswap_limit = mem_limit забороняє контейнеру swap.
+    memswap_limit: 2560m
     ports:
       - "9200:9200"
     volumes:
       - es_data:/usr/share/elasticsearch/data
     networks:
       - bdis_net
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
 
   # ----- Neo4j -----
   neo4j:
     image: neo4j:5
     container_name: bdis_neo4j
+    restart: unless-stopped  # самовідновлення після збою/OOM; ручний stop/kill не перезапускається
     environment:
       - NEO4J_AUTH=${NEO4J_USERNAME:-neo4j}/${NEO4J_PASSWORD:-password}
+      - NEO4J_server_memory_heap_initial__size=512m
+      - NEO4J_server_memory_heap_max__size=512m
+      # Page cache 384m (було 256m при сховищі ~0,7 ГБ на 2 млн епізодів): менше читань графа з диска
+      # під час запису. 512m разом із забороною swap виявилось забагато — контейнер вбито OOM (1536m).
+      - NEO4J_server_memory_pagecache_size=384m
+      # Стеля пам'яті всіх транзакцій: важкий запит отримує MemoryLimitExceeded (TransientError → 503)
+      # замість того, щоб вивести JVM за ліміт контейнера і отримати OOM-kill від ядра.
+      - NEO4J_db_memory_transaction_total_max=384m
+    mem_limit: 1792m
+    memswap_limit: 1792m  # без swap для JVM (див. elasticsearch)
     ports:
       - "7474:7474"
       - "7687:7687"
@@ -166,13 +203,20 @@ services:
   redis:
     image: redis:7
     container_name: bdis_redis
+    restart: unless-stopped  # самовідновлення після збою/OOM; ручний stop/kill не перезапускається
     command: ["redis-server", "--appendonly", "yes"]
+    mem_limit: 512m
     ports:
       - "6379:6379"
     volumes:
       - redis_data:/data
     networks:
       - bdis_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
 
   # ----- Backend (FastAPI) -----
   backend:
@@ -180,6 +224,17 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     container_name: bdis_backend
+    restart: unless-stopped  # самовідновлення після збою/OOM; ручний stop/kill не перезапускається
+    # Без --reload: під навантаженням або на захисті випадкове збереження файлу не має перезапускати
+    # бекенд (а з ним генератор і тіньовий читач). Після зміни коду: docker compose restart backend.
+    # --timeout-graceful-shutdown 5: потокові з'єднання (SSE логів з відкритої вкладки) самі не
+    # закриваються — без ліміту uvicorn чекав би їх вічно, і Docker через 30 с убив би процес SIGKILL,
+    # не виконавши shutdown (виміряно: docker stop = 31,6 с, жодного рядка про зупинку в логах).
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "5"]
+    # Graceful shutdown: docker stop шле SIGTERM → uvicorn перестає приймати запити, за ≤5 с закриває
+    # з'єднання → lifespan: генератор дописує поточний батч і зберігає offset, черги шард з пам'яті → на диск.
+    # stop_grace_period 30 с — запас; лише після нього Docker надіслав би SIGKILL.
+    stop_grace_period: 30s
     ports:
       - "8000:8000"
     env_file:
@@ -187,11 +242,17 @@ services:
     volumes:
       - ./backend:/app/backend
       - ./data_generation:/app/data_generation
+      - ./logs:/app/logs
+      - ./spool:/app/spool   # черга шарди, вивантажена на диск (переживає рестарт контейнера)
     depends_on:
-      - mongos
-      - elasticsearch
-      - neo4j
-      - redis
+      mongo-init:
+        condition: service_completed_successfully
+      elasticsearch:
+        condition: service_started
+      neo4j:
+        condition: service_started
+      redis:
+        condition: service_started
     networks:
       - bdis_net
 
@@ -199,6 +260,7 @@ services:
   frontend:
     image: nginx:alpine
     container_name: bdis_frontend
+    restart: unless-stopped  # самовідновлення після збою/OOM; ручний stop/kill не перезапускається
     ports:
       - "3000:80"
     volumes:
@@ -214,10 +276,10 @@ networks:
     driver: bridge
 
 volumes:
-  mongo_configsvr_data:
-  mongo_shard1_data:
-  mongo_shard2_data:
-  mongo_shard3_data:
+  mongo_node_a_data:
+  mongo_node_b_data:
+  mongo_node_c_data:
+  mongo_node_d_data:
   es_data:
   neo4j_data:
   redis_data:

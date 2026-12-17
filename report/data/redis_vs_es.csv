@@ -1,0 +1,9 @@
+path,n,errors,p50_ms,p95_ms,p99_ms,mean_ms,max_ms,layer
+API /search MISS → ES,10,0,25.71,49.62,56.21,28.41,57.86,client
+API /search HIT → Redis,500,0,1.32,1.67,2.08,1.37,5.08,client
+API /search MISS → ES,10,0,24.08,46.81,52.79,26.68,54.28,server_took_ms
+API /search HIT → Redis,500,0,0.34,0.48,0.62,0.35,0.88,server_took_ms
+redis GET,500,0,0.09,0.13,0.18,0.1,0.28,direct
+ES _search (той самий),500,0,30.48,36.67,44.01,31.27,60.23,direct
+ES _search (різні),500,0,18.1,30.94,53.41,19.06,105.55,direct
+Mongo find_one(id),500,0,0.69,0.89,0.95,0.71,3.35,direct

@@ -15,9 +15,11 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any
 
 from neo4j import AsyncDriver, AsyncGraphDatabase, AsyncManagedTransaction
+from neo4j.exceptions import ServiceUnavailable
 
 from app.config import settings
 from app.models.person import PersonDetail
@@ -33,6 +35,20 @@ MAX_DEPTH = 3
 # Максимум вузлів у відповіді collaboration_graph, щоб відповідь API
 # залишалась придатною для відображення.
 MAX_GRAPH_NODES = 200
+
+# Обмеження fan-out для «супервузлів». У даних ~800 людей на ~2 млн епізодів (корпус
+# проходиться циклічно з новими id), тож кожна людина має тисячі APPEARED_IN. Повний обхід
+# усіх зв'язків кожного вузла frontier коштував 1,2 с на рівень і 1,1 с на ребра (2-й рівень
+# мережі співпраці — 2,5 с). Для мережі беремо перші COLLAB_FANOUT зв'язків кожної людини
+# (у record-форматі Neo4j нові зв'язки додаються на початок ланцюжка, тобто це переважно
+# найсвіжіші появи). Виміряно: 20 мс на рівень, ~55 мс на ребра; 90–97 % вузлів і ~90 % ребер
+# збігаються з повним обходом (появи в циклах корпусу повторюють тих самих співгостей).
+COLLAB_FANOUT = 100
+
+# Те саме для «випусків із тим самим гостем»: перші 200 появ кожного гостя епізоду. На 8 млн
+# епізодів (~25 тис. появ на людину) повний обхід із сортуванням за датою — 1,5–5,3 с, з лімітом —
+# 2–94 мс; епізоди з кількома спільними гостями так само йдуть першими.
+RECOMMEND_FANOUT = 200
 
 # Максимальний розмір пакета для одного UNWIND-запиту. Великі списки
 # розбиваються на частини, щоб не створювати гігантських транзакцій.
@@ -93,15 +109,29 @@ MERGE (p)-[:APPEARED_IN]->(e)
 # бо MERGE гарантує один зв'язок HOSTS/APPEARED_IN на пару вузлів.
 PERSON_DETAIL = """
 MATCH (p:Person {person_id: $person_id})
+CALL (p) {
+    MATCH (p)-[:APPEARED_IN]->(e:Episode)
+    WITH e SKIP $offset LIMIT $limit
+    MATCH (e)-[:BELONGS_TO]->(s:Show)
+    RETURN collect({
+        episode_id: e.episode_id,
+        title:      e.title,
+        show_title: s.show_title,
+        published:  e.published
+    }) AS appearances
+}
+CALL (p) {
+    MATCH (p)-[:APPEARED_IN]->(:Episode)-[:BELONGS_TO]->(s:Show)
+    WHERE $with_by_show
+    WITH s, count(*) AS n ORDER BY n DESC, s.show_id
+    RETURN collect({show_id: s.show_id, show_title: s.show_title, count: n}) AS by_show
+}
 RETURN p.person_id AS person_id,
        coalesce(p.name, '') AS name,
        [(p)-[:HOSTS]->(s:Show) | s {.show_id, .show_title}] AS hosted_shows,
-       [(p)-[:APPEARED_IN]->(e:Episode)-[:BELONGS_TO]->(s:Show) | {
-           episode_id: e.episode_id,
-           title:      e.title,
-           show_title: s.show_title,
-           published:  e.published
-       }] AS appearances
+       COUNT { (p)-[:APPEARED_IN]->(:Episode) } AS total,
+       appearances,
+       by_show
 """
 
 GUEST_APPEARANCES = """
@@ -132,29 +162,47 @@ LIMIT $limit
 
 # Якщо в двох епізодів кілька спільних гостей, без агрегації епізод
 # повторився б у результаті кілька разів, тому гостей збираємо в список.
+# Спершу рахуємо score і сортуємо лише за властивостями e2, LIMIT — і тільки для
+# топ-N шукаємо шоу. Гість має тисячі епізодів (1,5 млн епізодів / 800 людей),
+# тож розгортання BELONGS_TO для всіх кандидатів до LIMIT коштувало p95 ~85 мс → ~31 мс.
 RECOMMEND_BY_GUEST = """
 MATCH (e1:Episode {episode_id: $episode_id})<-[:APPEARED_IN]-(g:Person)
-      -[:APPEARED_IN]->(e2:Episode)
-WHERE e1 <> e2
+CALL (g, e1) {
+    MATCH (g)-[:APPEARED_IN]->(e2:Episode)
+    WHERE e2 <> e1
+    WITH e2 LIMIT $fanout
+    RETURN e2
+}
+WITH e2, collect(DISTINCT g.name) AS shared_guests
+WITH e2, shared_guests, size(shared_guests) AS score, e2.published AS published
+ORDER BY score DESC, published DESC
+LIMIT $limit
 MATCH (e2)-[:BELONGS_TO]->(s:Show)
-WITH e2, s, collect(DISTINCT g.name) AS shared_guests
 RETURN e2.episode_id AS episode_id,
        e2.title      AS title,
        s.show_title  AS show_title,
-       e2.published  AS published,
+       published,
        shared_guests[0]    AS guest_name,
        shared_guests,
-       size(shared_guests) AS score
+       score
 ORDER BY score DESC, published DESC
-LIMIT $limit
 """
 
 # Один рівень пошуку в ширину (BFS): усі люди, що виступали в одному
 # епізоді з кимось із frontier і ще не відвідані.
+# Обхід кожного вузла обмежено $fanout зв'язками (див. COLLAB_FANOUT).
 COLLAB_NEXT_LEVEL = """
-MATCH (a:Person)-[:APPEARED_IN]->(:Episode)<-[:APPEARED_IN]-(b:Person)
-WHERE a.person_id IN $frontier AND NOT b.person_id IN $visited
-RETURN DISTINCT b.person_id AS person_id, coalesce(b.name, '') AS name
+UNWIND $frontier AS fid
+MATCH (a:Person {person_id: fid})
+CALL (a) {
+    MATCH (a)-[:APPEARED_IN]->(e:Episode)
+    WITH e LIMIT $fanout
+    MATCH (e)<-[:APPEARED_IN]-(b:Person)
+    RETURN b
+}
+WITH DISTINCT b
+WHERE NOT b.person_id IN $visited
+RETURN b.person_id AS person_id, coalesce(b.name, '') AS name
 ORDER BY person_id
 LIMIT $limit
 """
@@ -162,11 +210,18 @@ LIMIT $limit
 # Ребра між усіма знайденими людьми (включно з центром) зі
 # вагою = кількість спільних епізодів. id(a) < id(b) прибирає дублікати
 # ребер у протилежному напрямку.
+# Вага рахується у вибірці перших $fanout появ людини a (див. COLLAB_FANOUT).
 COLLAB_EDGES = """
-MATCH (a:Person)-[:APPEARED_IN]->(e:Episode)<-[:APPEARED_IN]-(b:Person)
-WHERE a.person_id IN $ids AND b.person_id IN $ids
-  AND a.person_id < b.person_id
-RETURN a.person_id AS `from`, b.person_id AS `to`, count(DISTINCT e) AS weight
+UNWIND $ids AS aid
+MATCH (a:Person {person_id: aid})
+CALL (a) {
+    MATCH (a)-[:APPEARED_IN]->(e:Episode)
+    WITH e LIMIT $fanout
+    MATCH (e)<-[:APPEARED_IN]-(b:Person)
+    WHERE b.person_id IN $ids AND a.person_id < b.person_id
+    RETURN b, count(DISTINCT e) AS weight
+}
+RETURN a.person_id AS `from`, b.person_id AS `to`, weight
 ORDER BY weight DESC
 """
 
@@ -188,14 +243,23 @@ LIMIT $limit
 # Спільні гості між двома шоу — 4 рівні зв'язків:
 # (Show1) ← [:BELONGS_TO] - (Episode1) ← [:APPEARED_IN] - (Guest)
 #   - [:APPEARED_IN] → (Episode2) - [:BELONGS_TO] → (Show2)
+# Гості кожного шоу збираються ОКРЕМО (від шоу до гостей, до ~14,5 тис. епізодів на шоу) і
+# перетинаються. Шлях s1←e1←g→e2→s2 одним MATCH розгортав від гостя всі його тисячі появ
+# (супервузол), а collect(DISTINCT e.title) читав назви всіх ~29 тис. епізодів. Тепер назви
+# читаються лише з перших 50 епізодів гостя в кожному шоу. Найбільші шоу: ~1,1 с (старий запит) →
+# ~40 мс «теплим» кешем; набір гостей і total_appearances ідентичні.
 COMMON_GUESTS = """
-MATCH (s1:Show {show_id: $show_id_1})<-[:BELONGS_TO]-(e1:Episode)
-      <-[:APPEARED_IN]-(g:Person)-[:APPEARED_IN]->(e2:Episode)
-      -[:BELONGS_TO]->(s2:Show {show_id: $show_id_2})
-WHERE s1 <> s2
-WITH g, collect(DISTINCT e1.title)[..5] AS show1_episodes,
-        collect(DISTINCT e2.title)[..5] AS show2_episodes,
-        count(DISTINCT e1) + count(DISTINCT e2) AS total_appearances
+MATCH (:Show {show_id: $show_id_1})<-[:BELONGS_TO]-(e1:Episode)<-[:APPEARED_IN]-(g:Person)
+WHERE $show_id_1 <> $show_id_2
+WITH g, count(DISTINCT e1) AS c1, collect(e1)[..50] AS es1
+WITH collect(g) AS guests1, collect([g, c1, es1]) AS side1
+MATCH (:Show {show_id: $show_id_2})<-[:BELONGS_TO]-(e2:Episode)<-[:APPEARED_IN]-(g:Person)
+WHERE g IN guests1
+WITH side1, g, count(DISTINCT e2) AS c2, collect(e2)[..50] AS es2
+WITH g, es2, [x IN side1 WHERE x[0] = g][0] AS s1, c2
+WITH g, s1[1] + c2 AS total_appearances, s1[2] AS es1, es2
+CALL (es1) { UNWIND es1 AS e RETURN collect(DISTINCT e.title)[..5] AS show1_episodes }
+CALL (es2) { UNWIND es2 AS e RETURN collect(DISTINCT e.title)[..5] AS show2_episodes }
 RETURN g.person_id AS person_id, g.name AS name,
        show1_episodes, show2_episodes, total_appearances
 ORDER BY total_appearances DESC
@@ -256,6 +320,16 @@ LIMIT $limit
 # (з 0, якщо вузлів немає), тому ланцюжок MATCH ... WITH count(...) не
 # "обривається" на порожній базі. Neo4j бере ці лічильники зі сховища
 # статистики, а не перебирає вузли, тому запит миттєвий.
+# Видалення епізоду: DETACH DELETE прибирає вузол разом із зв'язками
+# BELONGS_TO / APPEARED_IN; вузли Person і Show лишаються (у них можуть
+# бути інші епізоди).
+DELETE_EPISODE = """
+MATCH (e:Episode {episode_id: $episode_id})
+WITH e, e.episode_id AS id
+DETACH DELETE e
+RETURN count(id) AS deleted
+"""
+
 TOTAL_NODES = """
 MATCH (p:Person)  WITH count(p) AS persons
 MATCH (e:Episode) WITH persons, count(e) AS episodes
@@ -347,12 +421,22 @@ class Neo4jService(Neo4jServiceBase):
     # --- Життєвий цикл ---
 
     async def startup(self) -> None:
+        if self.driver is not None:  # повторний startup після збою — без витоку драйвера
+            await self.driver.close()
         self.driver = AsyncGraphDatabase.driver(
             settings.neo4j_uri,
             auth=(settings.neo4j_username, settings.neo4j_password),
+            # Короткі таймаути: якщо Neo4j лежить, запис має швидко впасти і
+            # піти в outbox, а не блокувати генератор на 30 с за замовчуванням.
+            connection_timeout=3.0,
+            connection_acquisition_timeout=5.0,
+            # execute_write() сам повторює транзієнтні помилки (deadlock при
+            # паралельних MERGE одних і тих самих Person/Show, перевибори лідера)
+            # з експоненційною затримкою — але не довше за цей ліміт.
+            max_transaction_retry_time=5.0,
         )
-        # Падаємо одразу з зрозумілою помилкою, якщо БД недоступна,
-        # а не на першому запиті користувача.
+        # Кидаємо ServiceUnavailable, якщо БД недоступна — dependencies
+        # залогує WARNING і повторить startup пізніше (застосунок не падає).
         await self.driver.verify_connectivity()
 
         async with self.driver.session() as session:
@@ -367,8 +451,16 @@ class Neo4jService(Neo4jServiceBase):
 
     def _require_driver(self) -> AsyncDriver:
         if self.driver is None:
-            raise RuntimeError("Neo4jService is not started: call startup() first")
+            # ServiceUnavailable => HTTP 503 (component=neo4j), а не 500
+            raise ServiceUnavailable("Neo4jService is not started")
         return self.driver
+
+    async def ping(self) -> float:
+        t0 = time.perf_counter()
+        async with self._require_driver().session() as session:
+            result = await session.run("RETURN 1 AS ok")
+            await result.consume()
+        return round((time.perf_counter() - t0) * 1000, 2)
 
     # --- Запис ---
 
@@ -388,43 +480,72 @@ class Neo4jService(Neo4jServiceBase):
             await tx.run(UPSERT_GUESTS, guests=rows["guests"])
 
     async def upsert_episode_graph(self, episode: dict[str, Any]) -> None:
+        t0 = time.perf_counter()
         rows = build_graph_rows([episode])
         async with self._require_driver().session() as session:
             await session.execute_write(self._write_rows, rows)
+        log.debug("neo4j.upsert %.1fms id=%s", (time.perf_counter() - t0) * 1000, episode.get("episode_id"))
 
     async def bulk_upsert_graph(self, episodes: list[dict[str, Any]]) -> int:
         if not episodes:
             return 0
+        t0 = time.perf_counter()
         async with self._require_driver().session() as session:
             for chunk in _chunks(episodes, BULK_CHUNK_SIZE):
                 rows = build_graph_rows(chunk)
                 await session.execute_write(self._write_rows, rows)
+        log.debug("neo4j.bulk_upsert %.1fms batch=%d", (time.perf_counter() - t0) * 1000, len(episodes))
         return len(episodes)
+
+    @staticmethod
+    async def _delete_tx(tx: AsyncManagedTransaction, episode_id: str) -> int:
+        result = await tx.run(DELETE_EPISODE, episode_id=episode_id)
+        record = await result.single()
+        return int(record["deleted"]) if record else 0
+
+    async def delete_episode(self, episode_id: str) -> bool:
+        t0 = time.perf_counter()
+        async with self._require_driver().session() as session:
+            deleted = await session.execute_write(self._delete_tx, episode_id)
+        log.debug("neo4j.delete %.1fms id=%s deleted=%s", (time.perf_counter() - t0) * 1000, episode_id, deleted)
+        return deleted > 0
 
     # --- Читання ---
 
     async def _read_all(self, query: str, **params: Any) -> list[dict[str, Any]]:
+        t0 = time.perf_counter()
         async with self._require_driver().session() as session:
             result = await session.run(query, **params)
-            return [record.data() async for record in result]
+            rows = [record.data() async for record in result]
+        if log.isEnabledFor(logging.DEBUG):
+            first = query.strip().splitlines()[0][:60]
+            log.debug("neo4j.read %.1fms rows=%d (%s)", (time.perf_counter() - t0) * 1000, len(rows), first)
+        return rows
 
-    async def get_person_detail(self, person_id: str) -> PersonDetail | None:
-        rows = await self._read_all(PERSON_DETAIL, person_id=person_id)
+    async def get_person_detail(
+        self, person_id: str, offset: int = 0, limit: int = 100
+    ) -> PersonDetail | None:
+        offset, limit = max(0, int(offset)), max(1, int(limit))
+        # Розподіл по шоу — O(кількість появ); рахуємо лише для першої сторінки (наступні — «Показати ще»).
+        rows = await self._read_all(PERSON_DETAIL, person_id=person_id, offset=offset, limit=limit,
+                                    with_by_show=offset == 0)
         if not rows:
             return None
         row = rows[0]
         hosted = sorted(row["hosted_shows"], key=lambda s: s["show_id"])
-        # Від найновішої появи до найстарішої (дати в ISO-форматі
-        # сортуються правильно як рядки).
-        appearances = sorted(
-            row["appearances"], key=lambda a: a["published"] or "", reverse=True
-        )
+        # Порядок — ланцюжок зв'язків вузла (нещодавно додані першими), БЕЗ сортування за датою:
+        # ORDER BY published читав би всі ~2,5–25 тис. епізодів людини (1,5–3 с на 8 млн), а так
+        # сторінка коштує O(limit) — 1–40 мс за будь-якого обсягу.
+        appearances = row["appearances"]
         return PersonDetail(
             person_id=row["person_id"],
             name=row["name"],
             hosted_shows=hosted,
             guest_appearances=appearances,
-            total_appearances=len(appearances),
+            total_appearances=int(row["total"]),
+            appearances_by_show=row["by_show"],
+            appearances_offset=offset,
+            appearances_limit=limit,
         )
 
     async def get_guest_appearances(self, person_id: str) -> list[dict[str, Any]]:
@@ -441,7 +562,8 @@ class Neo4jService(Neo4jServiceBase):
         self, episode_id: str, limit: int = 5
     ) -> list[dict[str, Any]]:
         return await self._read_all(
-            RECOMMEND_BY_GUEST, episode_id=episode_id, limit=max(0, int(limit))
+            RECOMMEND_BY_GUEST, episode_id=episode_id, limit=max(0, int(limit)),
+            fanout=RECOMMEND_FANOUT,
         )
 
     async def collaboration_graph(
@@ -457,7 +579,8 @@ class Neo4jService(Neo4jServiceBase):
             if not frontier or remaining <= 0:
                 break
             found = await self._read_all(
-                COLLAB_NEXT_LEVEL, frontier=frontier, visited=visited, limit=remaining
+                COLLAB_NEXT_LEVEL, frontier=frontier, visited=visited, limit=remaining,
+                fanout=COLLAB_FANOUT,
             )
             for row in found:
                 row["distance"] = level
@@ -466,11 +589,12 @@ class Neo4jService(Neo4jServiceBase):
             visited.extend(frontier)
 
         ids = visited
-        edges = await self._read_all(COLLAB_EDGES, ids=ids) if nodes else []
+        edges = await self._read_all(COLLAB_EDGES, ids=ids, fanout=COLLAB_FANOUT) if nodes else []
 
         return {
             "center": person_id,
             "depth": depth,
+            "fanout": COLLAB_FANOUT,
             "nodes": nodes,
             "edges": edges,
         }
@@ -515,6 +639,11 @@ class Neo4jService(Neo4jServiceBase):
         }
 
     async def drop_all(self) -> None:
+        # Порціями по 10 000 вузлів в окремих транзакціях (auto-commit сесії): один DETACH DELETE на
+        # мільйонах вузлів перевищує db.memory.transaction.total.max і падає з MemoryLimitExceeded.
         async with self._require_driver().session() as session:
-            await session.run("MATCH (n) DETACH DELETE n")
+            result = await session.run(
+                "MATCH (n) CALL (n) { DETACH DELETE n } IN TRANSACTIONS OF 10000 ROWS"
+            )
+            await result.consume()
         log.info("Neo4j: all nodes deleted")

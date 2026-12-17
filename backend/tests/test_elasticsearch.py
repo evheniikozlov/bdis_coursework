@@ -9,20 +9,61 @@
 # Тест faceted search: перевірити facets по topics
 
 
+import os
+import socket
+from urllib.parse import urlparse
+
 import pytest
 import pytest_asyncio
 from app.models.search import SearchRequest
 from app.services.elasticsearch_service import ElasticService
 
+ES_URL = os.environ.get("ELASTIC_URL", "http://localhost:9200")
+
+
+def _es_reachable() -> bool:
+    """Швидка TCP-перевірка, щоб тести пропускались (skip), а не падали без ES."""
+    u = urlparse(ES_URL)
+    try:
+        with socket.create_connection((u.hostname or "localhost", u.port or 9200), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
+pytestmark = pytest.mark.skipif(not _es_reachable(), reason=f"Elasticsearch недоступний ({ES_URL})")
+
+
 @pytest_asyncio.fixture
 async def es_service():
     service = ElasticService()
     service.index = "podcasts_episodes_test"
-    await service.startup()
+    try:
+        await service.startup()
+    except Exception as exc:
+        await service.shutdown()
+        pytest.skip(f"Elasticsearch недоступний: {exc}")
     yield service
     if await service.client.indices.exists(index=service.index):
         await service.client.indices.delete(index=service.index)
     await service.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_delete_and_refresh(es_service):
+    await es_service.index_episode({"episode_id": "ep_del_1", "title": "Видалити мене ZQXDELETE",
+                                    "published": "2024-01-01"})
+    await es_service.refresh()
+    assert (await es_service.search(SearchRequest(query="ZQXDELETE"))).total == 1
+    assert await es_service.delete_episode("ep_del_1") is True
+    assert await es_service.delete_episode("ep_del_1") is False
+    await es_service.refresh()
+    assert (await es_service.search(SearchRequest(query="ZQXDELETE"))).total == 0
+
+
+@pytest.mark.asyncio
+async def test_ping(es_service):
+    assert await es_service.ping() >= 0
 
 @pytest.mark.asyncio
 async def test_index_and_count(es_service):

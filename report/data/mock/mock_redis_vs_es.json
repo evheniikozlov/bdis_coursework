@@ -1,0 +1,212 @@
+{
+  "env": {
+    "base": "http://localhost:8200/api",
+    "started_at": "2026-12-17 02:08:31",
+    "platform": "Linux x86_64",
+    "cpu_count": 12,
+    "argv": [
+      "--base",
+      "http://localhost:8200/api",
+      "--quick",
+      "--out-dir",
+      "report/data/mock",
+      "--prefix",
+      "mock_"
+    ]
+  },
+  "api_keys": [
+    {
+      "query": "думка ідея",
+      "cache_key": "search:v53:думка ідея|||||1|20",
+      "total": 658
+    },
+    {
+      "query": "ткаченко ембединги",
+      "cache_key": "search:v53:ембединги ткаченко|||||1|20",
+      "total": 659
+    },
+    {
+      "query": "олег великий",
+      "cache_key": "search:v53:великий олег|||||1|20",
+      "total": 660
+    }
+  ],
+  "api_repeat_sources": {
+    "redis": 30
+  },
+  "latency": [
+    {
+      "path": "API /search MISS → ES",
+      "n": 3,
+      "errors": 0,
+      "p50_ms": 22.9,
+      "p95_ms": 23.99,
+      "p99_ms": 24.08,
+      "mean_ms": 20.86,
+      "max_ms": 24.11,
+      "layer": "client"
+    },
+    {
+      "path": "API /search HIT → Redis",
+      "n": 30,
+      "errors": 0,
+      "p50_ms": 1.84,
+      "p95_ms": 2.77,
+      "p99_ms": 4.79,
+      "mean_ms": 2.01,
+      "max_ms": 5.57,
+      "layer": "client"
+    },
+    {
+      "path": "API /search MISS → ES",
+      "n": 3,
+      "errors": 0,
+      "p50_ms": 21.54,
+      "p95_ms": 23.03,
+      "p99_ms": 23.16,
+      "mean_ms": 19.66,
+      "max_ms": 23.19,
+      "layer": "server_took_ms"
+    },
+    {
+      "path": "API /search HIT → Redis",
+      "n": 30,
+      "errors": 0,
+      "p50_ms": 1.09,
+      "p95_ms": 1.43,
+      "p99_ms": 1.76,
+      "mean_ms": 1.03,
+      "max_ms": 1.8,
+      "layer": "server_took_ms"
+    },
+    {
+      "path": "redis GET",
+      "n": 50,
+      "errors": 0,
+      "p50_ms": 0.11,
+      "p95_ms": 0.13,
+      "p99_ms": 0.14,
+      "mean_ms": 0.11,
+      "max_ms": 0.14,
+      "layer": "direct"
+    },
+    {
+      "path": "ES _search (той самий)",
+      "n": 50,
+      "errors": 0,
+      "p50_ms": 8.09,
+      "p95_ms": 11.35,
+      "p99_ms": 332.59,
+      "mean_ms": 20.92,
+      "max_ms": 640.78,
+      "layer": "direct"
+    },
+    {
+      "path": "ES _search (різні)",
+      "n": 50,
+      "errors": 0,
+      "p50_ms": 29.17,
+      "p95_ms": 42.34,
+      "p99_ms": 45.06,
+      "mean_ms": 29.0,
+      "max_ms": 47.4,
+      "layer": "direct"
+    },
+    {
+      "path": "Mongo find_one(id)",
+      "n": 50,
+      "errors": 18,
+      "p50_ms": 1.24,
+      "p95_ms": 4.21,
+      "p99_ms": 4.77,
+      "mean_ms": 1.68,
+      "max_ms": 4.94,
+      "layer": "direct"
+    }
+  ],
+  "throughput": [
+    {
+      "path": "redis GET",
+      "concurrency": 32,
+      "seconds": 2.0,
+      "ops": 40812,
+      "errors": 0,
+      "practical_ops_s": 20399.5,
+      "single_p50_ms": 0.123,
+      "theoretical_1conn_ops_s": 8107.7,
+      "theoretical_ops_s": 259447.5,
+      "efficiency": 0.079
+    },
+    {
+      "path": "ES _search (той самий)",
+      "concurrency": 32,
+      "seconds": 2.03,
+      "ops": 1782,
+      "errors": 0,
+      "practical_ops_s": 879.1,
+      "single_p50_ms": 7.334,
+      "theoretical_1conn_ops_s": 136.4,
+      "theoretical_ops_s": 4363.2,
+      "efficiency": 0.201
+    },
+    {
+      "path": "ES _search (різні)",
+      "concurrency": 32,
+      "seconds": 2.52,
+      "ops": 421,
+      "errors": 0,
+      "practical_ops_s": 166.8,
+      "single_p50_ms": 24.882,
+      "theoretical_1conn_ops_s": 40.2,
+      "theoretical_ops_s": 1286.1,
+      "efficiency": 0.13
+    },
+    {
+      "path": "Mongo find_one(id)",
+      "concurrency": 32,
+      "seconds": 2.05,
+      "ops": 3571,
+      "errors": 1658,
+      "practical_ops_s": 1740.1,
+      "single_p50_ms": 0.96,
+      "theoretical_1conn_ops_s": 1041.4,
+      "theoretical_ops_s": 33324.4,
+      "efficiency": 0.052
+    },
+    {
+      "path": "API /search HIT → Redis",
+      "concurrency": 32,
+      "seconds": 2.01,
+      "ops": 1350,
+      "errors": 0,
+      "practical_ops_s": 672.5,
+      "single_p50_ms": 2.736,
+      "theoretical_1conn_ops_s": 365.5,
+      "theoretical_ops_s": 11695.7,
+      "efficiency": 0.058
+    },
+    {
+      "path": "API /search MISS → ES",
+      "concurrency": 32,
+      "seconds": 2.08,
+      "ops": 864,
+      "errors": 0,
+      "practical_ops_s": 415.4,
+      "single_p50_ms": 19.765,
+      "theoretical_1conn_ops_s": 50.6,
+      "theoretical_ops_s": 1619.0,
+      "efficiency": 0.257
+    }
+  ],
+  "refresh_summary": {
+    "speed": 500,
+    "hits": 17,
+    "misses": 4,
+    "epochs": [
+      53,
+      54,
+      55,
+      56
+    ]
+  }
+}

@@ -1,0 +1,234 @@
+{
+  "env": {
+    "base": "http://localhost:8200/api",
+    "started_at": "2026-12-17 02:10:45",
+    "platform": "Linux x86_64",
+    "cpu_count": 12,
+    "argv": [
+      "--base",
+      "http://localhost:8200/api",
+      "--node",
+      "b",
+      "--quick",
+      "--no-docker",
+      "--fault-hook",
+      "/__mock/fault",
+      "--count-source",
+      "api",
+      "--out-dir",
+      "report/data/mock",
+      "--prefix",
+      "mock_"
+    ]
+  },
+  "scenario": "mongo_b",
+  "containers": [
+    "bdis_mongo_node_b"
+  ],
+  "hard": false,
+  "write_speed": 500,
+  "shadow_rps": 20,
+  "verdict": "PASS",
+  "verdict_note": "дані не втрачено, лічильники всіх БД збігаються",
+  "counts_before": {
+    "mongo": 311406,
+    "elastic": 311406,
+    "neo4j": 311406,
+    "source": {
+      "mongo": "/stats",
+      "elastic": "/stats",
+      "neo4j": "/stats.neo4j_nodes"
+    }
+  },
+  "counts_after": {
+    "mongo": 321193,
+    "elastic": 321193,
+    "neo4j": 321193,
+    "source": {
+      "mongo": "/stats",
+      "elastic": "/stats",
+      "neo4j": "/stats.neo4j_nodes"
+    }
+  },
+  "loaded_base": 301406,
+  "loaded_end": 311193,
+  "loaded_delta": 9787,
+  "mongo_delta": 9787,
+  "lost": 0,
+  "checks": {
+    "mongo_delta_eq_loaded": true,
+    "elastic_eq_mongo": true,
+    "neo4j_eq_mongo": true,
+    "elastic_delta_eq_mongo_delta": true,
+    "neo4j_delta_eq_mongo_delta": true,
+    "writes_happened": true
+  },
+  "baseline_primaries": {
+    "shard1RS": "mongo-node-a:27101",
+    "shard2RS": "mongo-node-a:27102",
+    "shard3RS": "mongo-node-a:27103",
+    "configRS": "mongo-node-c:27019"
+  },
+  "failover": {
+    "shard1RS": {
+      "primary_before": "mongo-node-a:27101",
+      "failover_s": null,
+      "note": "primary не на вимкненому вузлі"
+    },
+    "shard2RS": {
+      "primary_before": "mongo-node-a:27102",
+      "failover_s": null,
+      "note": "primary не на вимкненому вузлі"
+    },
+    "shard3RS": {
+      "primary_before": "mongo-node-a:27103",
+      "failover_s": null,
+      "note": "primary не на вимкненому вузлі"
+    },
+    "configRS": {
+      "primary_before": "mongo-node-c:27019",
+      "failover_s": null,
+      "note": "primary не на вимкненому вузлі"
+    }
+  },
+  "write_pause_total_s": 0.0,
+  "write_pause_longest_s": 0.0,
+  "write_pause_longest_from_t": null,
+  "write_counter_field": "total_loaded",
+  "write_rps_by_phase": {
+    "baseline": 432.7,
+    "outage": 489.8,
+    "post": 491.3,
+    "drain": 401.4
+  },
+  "reads": {
+    "baseline": {
+      "n": 25,
+      "errors": 0,
+      "5xx": 0,
+      "net_errors": 0,
+      "p50_ms": 7.12,
+      "p95_ms": 31.94,
+      "by_kind_5xx": {
+        "search": 0,
+        "list": 0,
+        "episode": 0
+      },
+      "degraded": 0,
+      "sources": {
+        "elastic": 7,
+        "redis": 2
+      }
+    },
+    "outage": {
+      "n": 50,
+      "errors": 0,
+      "5xx": 0,
+      "net_errors": 0,
+      "p50_ms": 7.53,
+      "p95_ms": 31.48,
+      "by_kind_5xx": {
+        "search": 0,
+        "list": 0,
+        "episode": 0
+      },
+      "degraded": 0,
+      "sources": {
+        "elastic": 14,
+        "redis": 2
+      }
+    },
+    "post": {
+      "n": 25,
+      "errors": 0,
+      "5xx": 0,
+      "net_errors": 0,
+      "p50_ms": 7.81,
+      "p95_ms": 30.92,
+      "by_kind_5xx": {
+        "search": 0,
+        "list": 0,
+        "episode": 0
+      },
+      "degraded": 0,
+      "sources": {
+        "elastic": 9
+      }
+    },
+    "drain": {
+      "n": 10,
+      "errors": 0,
+      "5xx": 0,
+      "net_errors": 0,
+      "p50_ms": 6.62,
+      "p95_ms": 23.65,
+      "by_kind_5xx": {
+        "search": 0,
+        "list": 0,
+        "episode": 0
+      },
+      "degraded": 0,
+      "sources": {
+        "elastic": 3
+      }
+    }
+  },
+  "read_errors_during_outage": 0,
+  "read_requests_during_outage": 50,
+  "t_fault": 5.0,
+  "t_restore": 15.0,
+  "t_healthy": 15.0,
+  "outage_s": 10.0,
+  "catch_up_s": 0.0,
+  "outbox_elastic_max": 0,
+  "outbox_elastic_final": 0,
+  "outbox_neo4j_max": 0,
+  "outbox_neo4j_final": 0,
+  "events": [
+    {
+      "t_sec": 0.0,
+      "event": "старт запису/читання",
+      "loaded_base": 301406
+    },
+    {
+      "t_sec": 5.0,
+      "event": "FAULT",
+      "action": "stop",
+      "containers": [
+        "bdis_mongo_node_b"
+      ]
+    },
+    {
+      "t_sec": 5.01,
+      "event": "hook stop",
+      "container": "bdis_mongo_node_b",
+      "status": 200
+    },
+    {
+      "t_sec": 15.0,
+      "event": "RESTORE",
+      "containers": [
+        "bdis_mongo_node_b"
+      ]
+    },
+    {
+      "t_sec": 15.0,
+      "event": "hook start",
+      "container": "bdis_mongo_node_b",
+      "status": 200
+    },
+    {
+      "t_sec": 15.0,
+      "event": "HEALTHY",
+      "catch_up_s": 0.0
+    },
+    {
+      "t_sec": 20.0,
+      "event": "стоп генератора"
+    },
+    {
+      "t_sec": 20.0,
+      "event": "outbox дреновано"
+    }
+  ]
+}

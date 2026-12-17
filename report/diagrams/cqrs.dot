@@ -1,0 +1,29 @@
+digraph cqrs {
+  graph [rankdir=LR, fontname="Noto Sans", fontsize=12, nodesep=0.3, ranksep=0.5, pad=0.3];
+  node  [fontname="Noto Sans", fontsize=10, shape=box, style="rounded,filled", fillcolor="#f4f6f8", color="#5b6770"];
+  edge  [fontname="Noto Sans", fontsize=9, color="#5b6770"];
+  subgraph cluster_cmd { label="Command side (запис)"; style=rounded; color="#2e7d32";
+    gen [label="Генератор / POST,PUT,DELETE"];
+    cmd [label="Commands\n(Ingest, Create,\nUpdate, Delete)"];
+    mw  [label="1) MongoDB\nw:majority, retry", fillcolor="#e3f4e1"];
+    par [label="2) ES ∥ Neo4j\n(asyncio.gather)"];
+    ob  [label="Outbox (Redis)\nпри збої ES/Neo4j", fillcolor="#fde2e1"];
+    rec [label="Реконсилер\nreplay з MongoDB"];
+    ep  [label="3) bump епохи кешу"];
+    gen -> cmd -> mw -> par -> ep;
+    par -> ob [style=dashed, label="збій"];
+    ob -> rec -> par [style=dashed];
+  }
+  subgraph cluster_q { label="Query side (читання)"; style=rounded; color="#3367d6";
+    ui [label="UI / тіньовий читач"];
+    q  [label="Queries"];
+    norm [label="Нормалізація\n(регістр, стемінг,\nсортування)"];
+    rc [label="Redis\nGET search:v{epoch}:…", fillcolor="#fde2e1"];
+    es [label="Elasticsearch\n(multi_match, highlight)", fillcolor="#fff3d6"];
+    fb [label="MongoDB fallback\n(regex, degraded)", fillcolor="#e3f4e1"];
+    ui -> q -> norm -> rc;
+    rc -> es [label="MISS"];
+    es -> fb [style=dashed, label="ES недоступний"];
+    rc -> ui [label="HIT ~1 мс", style=bold];
+  }
+}

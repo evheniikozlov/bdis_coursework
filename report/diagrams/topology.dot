@@ -1,0 +1,39 @@
+digraph topo {
+  graph [rankdir=TB, fontname="Noto Sans", fontsize=12, nodesep=0.25, ranksep=0.6, pad=0.3, compound=true];
+  node  [fontname="Noto Sans", fontsize=10, shape=box, style="rounded,filled", color="#5b6770"];
+  edge  [fontname="Noto Sans", fontsize=9, color="#5b6770"];
+
+  backend [label="Backend (motor)\nmongodb://mongos-1,mongos-2", fillcolor="#e8f0fe"];
+  m1 [label="mongos-1 :27017\n(роутер, stateless)", fillcolor="#ffffff"];
+  m2 [label="mongos-2 :27027\n(роутер, stateless)", fillcolor="#ffffff"];
+  backend -> m1; backend -> m2 [style=dashed];
+
+  subgraph cluster_a { label="Сервер A — mongo-node-a (резервний)"; style="rounded"; color="#888888";
+    a1 [label="shard1RS :27101\nSECONDARY", fillcolor="#dbe9fb"];
+    a2 [label="shard2RS :27102\nSECONDARY", fillcolor="#dbe9fb"];
+    a3 [label="shard3RS :27103\nSECONDARY", fillcolor="#dbe9fb"]; }
+  subgraph cluster_b { label="Сервер B — mongo-node-b"; style="rounded"; color="#888888";
+    b1 [label="shard1RS :27101\nPRIMARY", fillcolor="#c9eec4"];
+    b2 [label="shard2RS :27102\nSECONDARY", fillcolor="#dbe9fb"];
+    bc [label="configRS :27019", fillcolor="#f4f6f8"]; }
+  subgraph cluster_c { label="Сервер C — mongo-node-c"; style="rounded"; color="#888888";
+    c2 [label="shard2RS :27102\nPRIMARY", fillcolor="#c9eec4"];
+    c3 [label="shard3RS :27103\nSECONDARY", fillcolor="#dbe9fb"];
+    cc [label="configRS :27019", fillcolor="#f4f6f8"]; }
+  subgraph cluster_d { label="Сервер D — mongo-node-d"; style="rounded"; color="#888888";
+    d1 [label="shard1RS :27101\nSECONDARY", fillcolor="#dbe9fb"];
+    d3 [label="shard3RS :27103\nPRIMARY", fillcolor="#c9eec4"];
+    dc [label="configRS :27019", fillcolor="#f4f6f8"]; }
+
+  m1 -> b1 [lhead=cluster_b, label="запис → PRIMARY"];
+  m1 -> c2 [lhead=cluster_c];
+  m1 -> d3 [lhead=cluster_d];
+  m2 -> a1 [lhead=cluster_a, style=dashed, label="читання secondaryPreferred\n(аналітика, map-reduce)"];
+
+  b1 -> a1 [label="oplog", style=dotted, color="#3367d6", constraint=false];
+  b1 -> d1 [style=dotted, color="#3367d6", constraint=false];
+  c2 -> a2 [style=dotted, color="#3367d6", constraint=false];
+  c2 -> b2 [style=dotted, color="#3367d6", constraint=false];
+  d3 -> a3 [style=dotted, color="#3367d6", constraint=false];
+  d3 -> c3 [style=dotted, color="#3367d6", constraint=false];
+}

@@ -1,101 +1,61 @@
+"""Керування генератором даних (запис у MongoDB → ES ‖ Neo4j)."""
+
 from __future__ import annotations
 
-import asyncio
 import logging
 
+from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
 
-from app.dependencies import get_elastic_service, get_mongo_service, get_neo4j_service, get_redis_service
-from app.loader.data_loader import DataLoader
-from app.models.stats import GeneratorStatus
-from app.services.base import ElasticServiceBase, MongoServiceBase, Neo4jServiceBase, RedisServiceBase
+from app.dependencies import get_generator
+from app.loader.data_loader import GeneratorController
+from app.models.ops import SpeedRequest
 
-log = logging.getLogger(__name__)
+log = logging.getLogger("app.routers.generator")
 
 router = APIRouter(prefix="/api/generator", tags=["generator"])
 
-_loader: DataLoader | None = None
-_task: asyncio.Task | None = None
-
-
-class SpeedRequest(BaseModel):
-    speed: int  # records per second
-
 
 @router.post("/speed")
-async def set_speed(
-    req: SpeedRequest,
-    redis: RedisServiceBase = Depends(get_redis_service),
-):
-    await redis.set_generator_speed(req.speed)
-    return {"speed": req.speed}
+async def set_speed(req: SpeedRequest, gen: GeneratorController = Depends(get_generator)):
+    """Швидкість (записів/с), обрізається до 10..5000; діє на запущений генератор < 1 с."""
+    return {"speed": await gen.set_speed(req.speed)}
 
 
 @router.get("/speed")
-async def get_speed(
-    redis: RedisServiceBase = Depends(get_redis_service),
-):
-    speed = await redis.get_generator_speed()
-    return {"speed": speed}
+async def get_speed(gen: GeneratorController = Depends(get_generator)):
+    return {"speed": await gen.get_speed()}
 
 
 @router.post("/start")
-async def start_generator(
-    mongo: MongoServiceBase = Depends(get_mongo_service),
-    elastic: ElasticServiceBase = Depends(get_elastic_service),
-    neo4j: Neo4jServiceBase = Depends(get_neo4j_service),
-    redis: RedisServiceBase = Depends(get_redis_service),
-):
-    global _loader, _task
-    if _task is not None and not _task.done():
-        return {"status": "already_running"}
-
-    _loader = DataLoader(mongo, elastic, neo4j, redis)
-    _task = asyncio.create_task(_loader.run())
-    log.info("Generator started")
-    return {"status": "started"}
+async def start_generator(gen: GeneratorController = Depends(get_generator)):
+    return await gen.start()
 
 
 @router.post("/stop")
-async def stop_generator():
-    global _loader, _task
-    if _loader is not None:
-        _loader.stop()
-    if _task is not None and not _task.done():
-        _task.cancel()
-    log.info("Generator stopped")
-    return {"status": "stopped"}
+async def stop_generator(gen: GeneratorController = Depends(get_generator)):
+    return await gen.stop()
 
 
 @router.post("/reset")
-async def reset_data(
-    mongo: MongoServiceBase = Depends(get_mongo_service),
-    elastic: ElasticServiceBase = Depends(get_elastic_service),
-    neo4j: Neo4jServiceBase = Depends(get_neo4j_service),
-    redis: RedisServiceBase = Depends(get_redis_service),
-):
-    global _loader, _task
-    if _task is not None and not _task.done():
-        if _loader is not None:
-            _loader.stop()
-        _task.cancel()
-    _loader = None
-    _task = None
-
-    await mongo.drop_all()
-    await elastic.drop_all()
-    await neo4j.drop_all()
-    await redis.invalidate("")
-    await redis.reset_stats()
-    log.info("All data reset")
+async def reset_data(gen: GeneratorController = Depends(get_generator)):
+    await gen.reset()
     return {"status": "reset"}
 
 
-@router.get("/status", response_model=GeneratorStatus)
-async def generator_status(
-    redis: RedisServiceBase = Depends(get_redis_service),
-):
-    speed = await redis.get_generator_speed()
-    running = _task is not None and not _task.done()
-    return GeneratorStatus(running=running, speed=speed, total_loaded=_loader.total_loaded if _loader else 0)
+@router.get("/status")
+async def generator_status(gen: GeneratorController = Depends(get_generator)):
+    """{running, speed, total_loaded, error, offset, cycle, paused_reason} + actual_rps, batch_size, ..."""
+    await gen.get_speed()  # оновити швидкість з Redis, якщо генератор не працює
+    return gen.status()
+
+
+class BackpressureRequest(BaseModel):
+    slo_ms: float = Field(..., ge=20, le=10_000)
+
+
+@router.post("/backpressure")
+async def set_backpressure(req: BackpressureRequest, gen: GeneratorController = Depends(get_generator)):
+    """SLO часу запису батчу для backpressure (AIMD). Менше значення — генератор раніше пригальмовує."""
+    gen.speed_ctl.slo_ms = req.slo_ms
+    return gen.speed_ctl.bp_status()

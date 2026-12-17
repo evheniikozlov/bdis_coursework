@@ -1,22 +1,45 @@
-.PHONY: up down logs seed test dev
+.PHONY: up down logs ps init-shards topology status kill-node restore-node failover-check \
+        test test-real dev install
+
+DOCKER ?= docker
+COMPOSE ?= $(DOCKER) compose
+N ?= b
+PYTHON ?= $(if $(wildcard .venv/bin/python),$(abspath .venv/bin/python),python)
 
 # Docker
 up:
-	docker compose up -d
+	$(COMPOSE) up -d --build
 
 down:
-	docker compose down
+	$(COMPOSE) down
 
 logs:
-	docker compose logs -f
+	$(COMPOSE) logs -f
 
-# MongoDB sharding init (run once after first `make up`)
+ps:
+	$(COMPOSE) ps
+
+# MongoDB: повторний запуск ідемпотентної ініціалізації кластера (RS, шарди, індекси)
 init-shards:
 	bash scripts/init_mongo_sharding.sh
 
-# Seed data
-seed:
-	bash scripts/seed_data.sh
+# MongoDB: sh.status() + зведення по replica set-ах
+topology:
+	$(DOCKER) exec bdis_mongos_1 mongosh --quiet --eval 'sh.status()'
+	DOCKER=$(DOCKER) bash scripts/demo/status.sh
+
+status:
+	DOCKER=$(DOCKER) bash scripts/demo/status.sh
+
+# Демонстрація відмовостійкості: make kill-node N=b [HARD=1]; make restore-node N=b
+kill-node:
+	DOCKER=$(DOCKER) bash scripts/demo/kill_server.sh $(N) $(if $(HARD),--hard,)
+
+restore-node:
+	DOCKER=$(DOCKER) bash scripts/demo/restore_server.sh $(N)
+
+failover-check:
+	DOCKER=$(DOCKER) bash scripts/demo/failover_check.sh $(N)
 
 # Run backend locally with stubs (no Docker needed)
 dev:
@@ -24,7 +47,11 @@ dev:
 
 # Tests
 test:
-	cd backend && python -m pytest tests/ -v
+	cd backend && $(PYTHON) -m pytest tests/ -v
+
+# Тести проти реального кластера (mongos на localhost:27017)
+test-real:
+	cd backend && $(PYTHON) -m pytest tests/test_mongodb.py tests/test_sharding.py -v
 
 # Install dependencies
 install:
