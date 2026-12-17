@@ -639,11 +639,15 @@ class Neo4jService(Neo4jServiceBase):
         }
 
     async def drop_all(self) -> None:
-        # Порціями по 10 000 вузлів в окремих транзакціях (auto-commit сесії): один DETACH DELETE на
-        # мільйонах вузлів перевищує db.memory.transaction.total.max і падає з MemoryLimitExceeded.
+        # Порціями в окремих транзакціях (auto-commit сесії): один DETACH DELETE на мільйонах вузлів
+        # перевищує db.memory.transaction.total.max. Спершу зв'язки, потім вузли: DETACH DELETE порції
+        # вузлів, де трапляються супервузли (гість із ~8 000 появ), видаляв би мільйони зв'язків в одній
+        # транзакції — на 2,4 млн епізодів це вичерпувало купу JVM (OutOfMemoryError, Neo4j падав).
         async with self._require_driver().session() as session:
-            result = await session.run(
-                "MATCH (n) CALL (n) { DETACH DELETE n } IN TRANSACTIONS OF 10000 ROWS"
-            )
-            await result.consume()
+            for q in (
+                "MATCH ()-[r]->() CALL (r) { DELETE r } IN TRANSACTIONS OF 20000 ROWS",
+                "MATCH (n) CALL (n) { DELETE n } IN TRANSACTIONS OF 20000 ROWS",
+            ):
+                result = await session.run(q)
+                await result.consume()
         log.info("Neo4j: all nodes deleted")

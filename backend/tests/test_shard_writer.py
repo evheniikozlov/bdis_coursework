@@ -286,6 +286,24 @@ async def test_overflow_blocks_and_clear_action(env):
     assert not st.overflow and w.blocked() is None and st.dropped_total == res["dropped"]
 
 
+async def test_slow_but_alive_shard_pauses_generator_instead_of_filling_queue(env):
+    """Шарда доступна, але з великою чергою (повільна) → пауза генератора, без сповіщення про
+    переповнення; після дозапису пауза знімається."""
+    w, mongo, redis, health, _ = env
+    await w.ensure_ready()
+    await w.set_limit(100)
+    health.down.add("s3")
+    await w.write(_docs(240))                       # ~80 документів s3 у черзі: > 50 % ліміту, < ліміту
+    st = w.shard("s3")
+    assert not st.overflow and 50 < st.queue_n < 100
+    assert w.blocked() is None                       # шарда недоступна — черга для того і є
+    health.down.clear()                              # шарда жива, але черга ще не дозаписана
+    reason = w.blocked()
+    assert reason and "не встигає" in reason and "переповнена" not in reason
+    await _drain_all(w)
+    assert st.queue_n == 0 and w.blocked() is None
+
+
 async def test_disk_action_then_drain(env, tmp_path):
     w, mongo, redis, health, fanned = env
     await w.ensure_ready()

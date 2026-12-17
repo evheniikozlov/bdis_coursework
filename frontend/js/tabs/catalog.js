@@ -25,7 +25,7 @@
         try { r = await api.listEpisodes(filters()); }
         catch (e) { box.classList.remove('stale'); box.innerHTML = errorHtml(e); $('c-pager').innerHTML = ''; $('c-info').textContent = ''; return; }
         box.classList.remove('stale');
-        $('c-info').innerHTML = esc(`Всього: ${fmt.int(r.total)}${r.total_capped ? '+' : ''} · MongoDB · ${fmt.ms(r._serverMs ?? r._clientMs)}`)
+        $('c-info').innerHTML = esc(`Всього: ${fmt.int(r.total)}${r.total_capped ? '+' : ' (рахує Elasticsearch)'} · список: MongoDB · ${fmt.ms(r._serverMs ?? r._clientMs)}`)
             + (r.partial ? ` <span class="badge warn" title="Шарда недоступна — показано документи лише з живих шард; повнотекстовий пошук (Elasticsearch) бачить усі">частково: недоступна ${esc((r.unavailable_shards || []).join(', '))}</span>` : '');
         if (!r.items.length) { box.innerHTML = '<div class="empty">Епізодів не знайдено</div>'; $('c-pager').innerHTML = ''; return; }
         box.innerHTML = r.items.map(ep => `<div class="ep-row" data-go="catalog/episode/${esc(ep.episode_id)}">

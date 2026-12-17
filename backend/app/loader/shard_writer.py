@@ -54,6 +54,8 @@ from app.core.shard_map import ShardMap
 log = logging.getLogger("app.loader.shard_writer")
 
 QUEUE_KEY = "mongoq:{}"
+# Черга ДОСТУПНОЇ шарди понад цю частку ліміту → пауза генератора (повільна шарда, а не впала)
+SLOW_SHARD_FRACTION = 0.5
 MODES_KEY = "mongoq:modes"
 CHUNKMAP_KEY = "mongoq:chunkmap"
 LIMIT_KEY = "mongoq:limit"
@@ -350,11 +352,24 @@ class ShardedWriter:
                 st.name, st.queue_n, self.max_queue, st.mode, st.name)
 
     def blocked(self) -> str | None:
-        """Причина паузи генератора (backpressure) або None."""
+        """Причина паузи генератора (backpressure) або None.
+
+        1) Черга переповнена — пауза до рішення адміністратора.
+        2) Шарда ДОСТУПНА, але її черга велика (> половини ліміту): шарда жива, проте повільна
+           (перевантажений диск, таймаути запису) і не встигає дозаписати чергу, поки генератор додає
+           нові документи в її хвіст (FIFO). Черга — для недоступних шард; повільну шарду правильно
+           не завалювати, а пригальмувати генератор, доки вона не дозапише чергу. Інакше черга
+           доростає до ліміту і адміністратор отримує сповіщення, хоча шарда не впала.
+        """
         for st in self._shards.values():
             if st.overflow:
                 return (f"Черга шарди {st.name} переповнена ({st.queue_n} ≥ {self.max_queue}) — "
                         f"очікую рішення адміністратора")
+        for st in self._shards.values():
+            if st.mode == MODE_QUEUE and st.queue_n > self.max_queue * SLOW_SHARD_FRACTION \
+                    and self.state(st.name) == "up":
+                return (f"Шарда {st.name} доступна, але не встигає дозаписати чергу ({st.queue_n} док.) — "
+                        f"пауза генератора до дозапису")
         return None
 
     # -------------------------------------------------------- сховища черги
